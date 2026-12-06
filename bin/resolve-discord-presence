@@ -15,10 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 from resolve_presence import DEFAULT_APP_ID
 
 try:
-    from PySide6 import QtCore, QtWidgets
+    from PySide6 import QtCore, QtGui, QtWidgets
 except ImportError:
     try:
-        from PyQt5 import QtCore, QtWidgets
+        from PyQt5 import QtCore, QtGui, QtWidgets
     except ImportError:
         message = "Qt bindings are required. On CachyOS, install them with sudo pacman -S pyside6."
         if notifier := shutil.which("notify-send"):
@@ -118,10 +118,40 @@ class PresenceWindow(QtWidgets.QWidget):
         layout.addLayout(buttons)
         layout.addWidget(self.status_label)
 
+        self.tray = None
+        if QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
+            self.setup_tray()
+
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.refresh_status)
         self.timer.start(750)
         self.start()
+
+    def setup_tray(self):
+        app = QtWidgets.QApplication.instance()
+        app.setQuitOnLastWindowClosed(False)
+        fallback = self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_ComputerIcon)
+        icon = QtGui.QIcon.fromTheme("video-display", fallback)
+        self.setWindowIcon(icon)
+        self.tray = QtWidgets.QSystemTrayIcon(icon, self)
+        self.tray.setToolTip(self.windowTitle())
+        self.tray_menu = QtWidgets.QMenu(self)
+        self.tray_menu.addAction("Open Resolve Discord Presence", self.show_settings)
+        self.tray_menu.addAction("Stop sharing", self.stop)
+        self.tray_menu.addSeparator()
+        self.tray_menu.addAction("Quit", app.quit)
+        self.tray.setContextMenu(self.tray_menu)
+        self.tray.activated.connect(self.tray_activated)
+        self.tray.show()
+
+    def show_settings(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def tray_activated(self, reason):
+        if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger:
+            self.show_settings()
 
     def start(self):
         try:
@@ -159,8 +189,11 @@ class PresenceWindow(QtWidgets.QWidget):
             self.status_label.setPlainText(status)
 
     def closeEvent(self, event):
-        self.presence.stop()
-        super().closeEvent(event)
+        if self.tray is None:
+            super().closeEvent(event)
+            return
+        event.ignore()
+        self.hide()
 
 
 def main():
@@ -169,7 +202,7 @@ def main():
     runtime = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.RuntimeLocation)
     lock = QtCore.QLockFile(str(Path(runtime) / "resolve-discord-presence-portable.lock"))
     if not lock.tryLock(0):
-        QtWidgets.QMessageBox.information(None, app.applicationName(), "The portable app is already running.")
+        QtWidgets.QMessageBox.information(None, app.applicationName(), "Resolve Discord Presence is already running. Check the system tray.")
         return 0
     presence = Presence(Path(__file__).resolve().parent.parent / "lib" / "resolve_presence.py")
     try:

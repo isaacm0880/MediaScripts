@@ -195,8 +195,10 @@ Open **Media Tools → Resolve Discord Presence** in KDE, or run
 under **Preferences → System → General**. Open Discord Desktop with activity sharing enabled.
 The GUI uses PySide6 or PyQt5. On Arch and CachyOS, install `pyside6` if neither is present.
 
-Sharing starts when the window opens and stops when you close it. The app comes with
-a shared Discord application ID. You can change the ID, toggle project-name sharing,
+Sharing starts when the app opens. Closing the window keeps it running in the system
+tray. Use the tray menu to reopen the window, stop sharing, or quit. On desktops
+without a system tray, closing the window quits the app. The app comes with a shared
+Discord application ID. You can change the ID, toggle project-name sharing,
 or set a **Large image key** and click **Save and start sharing**.
 
 The image key is the name of an image uploaded under **Rich Presence → Art Assets**
