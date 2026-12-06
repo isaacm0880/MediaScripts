@@ -29,7 +29,7 @@ mkdir -p -- "$service_dir" "$app_dir"
 stamp=$(date +%Y%m%d-%H%M%S)
 backup="$prefix/.install-backups/$stamp"
 # Backup only paths we manage, without deleting unrelated user files.
-for rel in bin/image-to-png bin/resolve-convert bin/video-remove-borders bin/image-remove-borders bin/audio-extract-cover bin/audio-extract-square-cover bin/resolve-keyboard-fix lib/common.sh lib/run-tests.sh README.md; do
+for rel in bin/image-to-png bin/resolve-convert bin/video-remove-borders bin/image-remove-borders bin/audio-extract-cover bin/audio-extract-square-cover bin/resolve-keyboard-fix bin/resolve-discord-presence lib/resolve_presence.py lib/common.sh lib/run-tests.sh README.md; do
   if [[ -e "$prefix/$rel" ]]; then
     mkdir -p -- "$backup/$(dirname "$rel")"
     cp -a -- "$prefix/$rel" "$backup/$rel"
@@ -87,7 +87,16 @@ path = os.environ["PREFIX"]
 # KDE Exec uses shell-like argument syntax: quote paths containing whitespace.
 if any(ch in path for ch in '\n\r"\\'):
     raise SystemExit("Install path must not contain quotes or newlines")
-source = source.replace(os.environ["OLD"], path.replace(' ', '\\ '))
+old = os.environ["OLD"]
+quoted_exec = f'Exec="{old}/'
+if quoted_exec in source:
+    # Quoted Exec arguments use both desktop-entry and argument-level escaping.
+    escaped = path.replace("%", "%%")
+    for ch in '`$':
+        escaped = escaped.replace(ch, "\\\\" + ch)
+    source = source.replace(quoted_exec, f'Exec="{escaped}/')
+else:
+    source = source.replace(old, path.replace(' ', '\\ '))
 pathlib.Path(sys.argv[2]).write_text(source)
 PY
   chmod +x "$dest"

@@ -13,6 +13,7 @@ A collection of Bash tools designed for KDE Plasma 6 on CachyOS/Arch Linux. Use 
 | `audio-extract-square-cover` | Extract square cover art from audio | JPEG |
 | `image-remove-borders` | Trim uniform borders from images | Cropped image |
 | `resolve-keyboard-fix` | Toggle KDE appmenu workaround for Resolve shortcuts | KDE module state |
+| `resolve-discord-presence` | Share your current Resolve activity on Discord | Desktop controls and Discord Rich Presence |
 
 The KDE application launcher groups the four graphical shortcuts in a **Media Tools** folder. Dolphin right-click actions remain available on matching files.
 
@@ -187,6 +188,23 @@ resolve-keyboard-fix
 
 This opens a KDE dialog to unload or reload the `appmenu` module. The script checks whether the D-Bus operation succeeds before reporting success. **This changes KDE's appmenu module for the desktop session, not only Resolve.** Requires `kdialog` and `qdbus6`.
 
+### Resolve Discord Presence
+
+Open **Media Tools → Resolve Discord Presence** in KDE, or run
+`resolve-discord-presence`. In Resolve Studio enable **External scripting using → Local**
+under **Preferences → System → General**. Open Discord Desktop with activity sharing enabled.
+The GUI uses PySide6 or PyQt5. On Arch and CachyOS, install `pyside6` if neither is present.
+
+Sharing starts when the app opens. Closing the window keeps it running in the system
+tray. Use the tray menu to reopen the window, stop sharing, or quit. On desktops
+without a system tray, closing the window quits the app. The app comes with a shared
+Discord application ID. You can change the ID, toggle project-name sharing,
+or set a **Large image key** and click **Save and start sharing**.
+
+The image key is the name of an image uploaded under **Rich Presence → Art Assets**
+in the Discord application whose ID you are using. Leave it blank to use Discord's
+default artwork for the app.
+
 ## Testing
 
 Run the bundled synthetic-media smoke tests:
@@ -209,9 +227,11 @@ MediaScripts/
 │   ├── audio-extract-cover
 │   ├── audio-extract-square-cover
 │   ├── image-remove-borders
-│   └── resolve-keyboard-fix
+│   ├── resolve-keyboard-fix
+│   └── resolve-discord-presence
 ├── lib/
 │   ├── common.sh
+│   ├── resolve_presence.py
 │   └── run-tests.sh
 ├── config-examples/
 │   ├── image-to-png.conf.example

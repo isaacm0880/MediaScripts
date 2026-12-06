@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Resolve Discord Presence
+Comment=Share DaVinci Resolve activity on Discord
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/resolve-discord-presence"
+Icon=video-display
+Terminal=false
+Categories=X-MediaTools;

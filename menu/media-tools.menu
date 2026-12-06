@@ -4,6 +4,6 @@
   <Menu>
     <Name>Media Tools</Name>
     <Directory>media-tools.directory</Directory>
-    <Include><Category>MediaTools</Category></Include>
+    <Include><Or><Category>MediaTools</Category><Category>X-MediaTools</Category></Or></Include>
   </Menu>
 </Menu>
