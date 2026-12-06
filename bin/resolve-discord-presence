@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Portable desktop controls for Resolve Discord Presence."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+
+from resolve_presence import DEFAULT_APP_ID
+
+try:
+    from PySide6 import QtCore, QtWidgets
+except ImportError:
+    try:
+        from PyQt5 import QtCore, QtWidgets
+    except ImportError:
+        message = "Qt bindings are required. On CachyOS, install them with sudo pacman -S pyside6."
+        if notifier := shutil.which("notify-send"):
+            subprocess.run([notifier, "Resolve Discord Presence", message], check=False)
+        sys.exit(message)
+
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+CONFIG = CONFIG / "resolve-discord-presence" / "portable.json"
+
+
+def load_settings():
+    try:
+        settings = json.loads(CONFIG.read_text())
+        return settings if isinstance(settings, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=CONFIG.parent, delete=False) as file:
+        json.dump(settings, file)
+    Path(file.name).replace(CONFIG)
+
+
+class Presence:
+    def __init__(self, script):
+        self.script = script
+        self.settings = load_settings()
+        self.process = None
+        self.log = tempfile.TemporaryFile()
+
+    def start(self):
+        self.stop()
+        self.log.seek(0)
+        self.log.truncate()
+        args = [sys.executable, str(self.script), "--app-id", self.settings.get("app_id") or DEFAULT_APP_ID]
+        if self.settings.get("hide_project"):
+            args.append("--hide-project-name")
+        if self.settings.get("image_key"):
+            args.extend(["--image-key", self.settings["image_key"]])
+        self.process = subprocess.Popen(args, stdout=self.log, stderr=self.log)
+
+    def stop(self):
+        if self.process is None:
+            return
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.process = None
+
+    def status(self):
+        if self.process is None:
+            return "Sharing stopped."
+        end = os.fstat(self.log.fileno()).st_size
+        tail = os.pread(self.log.fileno(), 3000, max(0, end - 3000))
+        return tail.decode(errors="replace").strip() or "Starting presence…"
+
+
+class PresenceWindow(QtWidgets.QWidget):
+    def __init__(self, presence):
+        super().__init__()
+        self.presence = presence
+        self.setWindowTitle("Resolve Discord Presence")
+        self.setMinimumWidth(430)
+        self.app_id = QtWidgets.QLineEdit(str(presence.settings.get("app_id") or DEFAULT_APP_ID))
+        self.app_id.setMaxLength(25)
+        self.image_key = QtWidgets.QLineEdit(str(presence.settings.get("image_key", "")))
+        self.image_key.setMaxLength(128)
+        self.image_key.setToolTip("Name of an image uploaded to this Discord application's Rich Presence assets.")
+        self.show_project = QtWidgets.QCheckBox("Show project name")
+        self.show_project.setChecked(not presence.settings.get("hide_project"))
+        form = QtWidgets.QFormLayout()
+        form.addRow("Discord Application ID", self.app_id)
+        form.addRow("Large image key (optional)", self.image_key)
+        form.addRow(self.show_project)
+
+        self.start_button = QtWidgets.QPushButton("Save and start sharing")
+        self.start_button.clicked.connect(self.save_and_start)
+        stop_button = QtWidgets.QPushButton("Stop sharing")
+        stop_button.clicked.connect(self.stop)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(stop_button)
+
+        self.status_label = QtWidgets.QPlainTextEdit()
+        self.status_label.setReadOnly(True)
+        self.status_label.setMaximumHeight(115)
+        self.status_label.setAccessibleName("Presence status")
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addLayout(buttons)
+        layout.addWidget(self.status_label)
+
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.refresh_status)
+        self.timer.start(750)
+        self.start()
+
+    def start(self):
+        try:
+            self.presence.start()
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, self.windowTitle(), str(exc))
+        self.refresh_status()
+
+    def save_and_start(self):
+        app_id = self.app_id.text().strip() or DEFAULT_APP_ID
+        if not re.fullmatch(r"[0-9]{1,25}", app_id):
+            QtWidgets.QMessageBox.warning(self, self.windowTitle(), "Enter a numeric Discord Application ID.")
+            return
+        settings = {
+            "app_id": app_id,
+            "image_key": self.image_key.text().strip(),
+            "hide_project": not self.show_project.isChecked(),
+        }
+        try:
+            save_settings(settings)
+        except OSError as exc:
+            QtWidgets.QMessageBox.warning(self, self.windowTitle(), str(exc))
+            return
+        self.app_id.setText(app_id)
+        self.presence.settings = settings
+        self.start()
+
+    def stop(self):
+        self.presence.stop()
+        self.refresh_status()
+
+    def refresh_status(self):
+        status = self.presence.status()
+        if status != self.status_label.toPlainText():
+            self.status_label.setPlainText(status)
+
+    def closeEvent(self, event):
+        self.presence.stop()
+        super().closeEvent(event)
+
+
+def main():
+    app = QtWidgets.QApplication(sys.argv)
+    app.setApplicationName("Resolve Discord Presence")
+    runtime = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.RuntimeLocation)
+    lock = QtCore.QLockFile(str(Path(runtime) / "resolve-discord-presence-portable.lock"))
+    if not lock.tryLock(0):
+        QtWidgets.QMessageBox.information(None, app.applicationName(), "The portable app is already running.")
+        return 0
+    presence = Presence(Path(__file__).resolve().parent.parent / "lib" / "resolve_presence.py")
+    try:
+        window = PresenceWindow(presence)
+        window.show()
+        return app.exec()
+    finally:
+        presence.stop()
+        presence.log.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
