@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FrameConvert
+Comment=Convert videos and select audio tracks
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/frameconvert"
+Icon=video-x-generic
+Terminal=true
+Categories=X-MediaTools;

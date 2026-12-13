@@ -6,6 +6,8 @@ A collection of Bash tools designed for KDE Plasma 6 on CachyOS/Arch Linux. Use 
 
 | Tool | Purpose | Typical output |
 | --- | --- | --- |
+| `framecut` | Preview and crop videos in a local browser | Cropped video |
+| `frameconvert` | Convert video with selected or all audio tracks | MP4, MOV, MKV, WebM or AVI |
 | `image-to-png` | Convert images (including GIMP XCF) to PNG | `photo.png` |
 | `resolve-convert` | Convert audio and/or video to editing-friendly formats | MOV or MKV with PCM audio and/or DNxHR video |
 | `video-remove-borders` | Detect, preview and remove black bars from video | Cropped video with audio/subtitles copied |
@@ -250,3 +252,21 @@ The previous commands (`img2png`, `resolve-prep`, `crop-bars`, `remove-black-bar
 - Very dark scenes, subtitles in letterbox regions and unusual aspect ratios can make automatic cropping uncertain. Inspect previews.
 - Temporary output and interruption handling should be verified before relying on the tools for important media; retain backups of irreplaceable files.
 - Desktop launchers require KDE utilities, particularly Konsole and (for file selection) KDialog.
+
+## Local video apps
+
+Launch **Framecut** or **FrameConvert** from KDE’s Media Tools menu or run
+`bin/framecut` or `bin/frameconvert` with Bash. Install Python 3, FFmpeg and
+KDialog. Each app opens a loopback-only server on a random port. Keep its
+terminal open during processing and press Ctrl+C there to stop it afterwards.
+
+Browse or paste a path to process the file directly and save alongside it.
+If dropping a file hides its path, the app makes a temporary copy under
+`~/Downloads` and asks for an export folder. Allow space for the copy and output.
+
+Framecut uses `video-remove-borders` for detection and export. Check the
+preview before applying a ratio preset or editing the margins.
+FrameConvert defaults to MP4 with H.264 and AAC stereo. Select MOV for
+ProRes 422 with PCM audio or MKV for H.264 with FLAC. Those two presets
+can preserve surround channels. Subtitles and attachments are omitted.
+VA-API presets require a compatible GPU and driver.

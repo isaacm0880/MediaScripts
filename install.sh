@@ -29,7 +29,7 @@ mkdir -p -- "$service_dir" "$app_dir"
 stamp=$(date +%Y%m%d-%H%M%S)
 backup="$prefix/.install-backups/$stamp"
 # Backup only paths we manage, without deleting unrelated user files.
-for rel in bin/image-to-png bin/resolve-convert bin/video-remove-borders bin/image-remove-borders bin/audio-extract-cover bin/audio-extract-square-cover bin/resolve-keyboard-fix bin/resolve-discord-presence lib/resolve_presence.py lib/common.sh lib/run-tests.sh README.md; do
+for rel in bin/framecut lib/framecut/local-ui.py lib/framecut/local-ui.html bin/frameconvert lib/frameconvert/convert.py lib/frameconvert/index.html bin/image-to-png bin/resolve-convert bin/video-remove-borders bin/image-remove-borders bin/audio-extract-cover bin/audio-extract-square-cover bin/resolve-keyboard-fix bin/resolve-discord-presence lib/resolve_presence.py lib/common.sh lib/run-tests.sh README.md; do
   if [[ -e "$prefix/$rel" ]]; then
     mkdir -p -- "$backup/$(dirname "$rel")"
     cp -a -- "$prefix/$rel" "$backup/$rel"

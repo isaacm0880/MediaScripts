@@ -1,0 +1,104 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>FrameConvert</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 22px;max-width:990px;color:#f6f7fa;background:#101315;font:15px system-ui}
+header,.row{display:flex;align-items:center;gap:12px}header{justify-content:space-between;padding:20px 0;border-bottom:1px solid #32383a}
+strong{font-size:21px;letter-spacing:-1px}b,small{color:#b1f484}small{font:13px monospace}
+h1{letter-spacing:-.05em;font-size:clamp(34px,5vw,52px);margin:34px 0 22px}
+section,article{background:#191e21;border:1px solid #303739;border-radius:16px;padding:22px}
+#drop{padding:34px 12px;text-align:center;background:radial-gradient(#303638 1px,transparent 1px) 0 0/16px 16px,#121618;border:1px dashed #50595b;border-radius:12px;margin-bottom:16px;overflow-wrap:anywhere}
+#drop.over{background:#223326;border-color:#b1f484}
+p,label{color:#b1bcc1;font-size:14px}p{margin:9px 0 0;line-height:1.55}
+button,input,select{color:white;font:inherit;padding:13px;border:1px solid #394144;background:#242a2e;border-radius:9px;min-width:0;width:100%}
+button{cursor:pointer;font-weight:650;width:auto;white-space:nowrap}button:hover{border-color:#b1f484}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+article{min-width:0}select{margin:9px 0 14px}input[type=checkbox]{accent-color:#b1f484;width:auto}
+#start{background:#b1f484;color:#132211;padding:15px 26px}button:disabled,select:disabled{opacity:.45;cursor:default}
+footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#msg{white-space:pre-wrap;overflow-wrap:anywhere;color:#d4e1e3}progress{width:100%;accent-color:#b1f484}
+@media(max-width:680px){.grid{grid-template-columns:1fr}.row{flex-wrap:wrap}header small{font-size:11px}}
+</style>
+<header><strong><b>◩</b> FrameConvert</strong><small>● Local processing</small></header>
+<h1>Convert video</h1>
+<main>
+<section><div id=drop><strong id=name>Drop a video here</strong><p id=details>Use Browse to open large videos directly from disk.</p></div>
+<div class=row><input id=path placeholder="Paste a local file path…" aria-label="Video path"><button id=load>Open</button><button id=browse>Browse…</button></div></section>
+<div class=grid>
+<article><label>Output format<select id=profile>
+<option value=mp4>MP4 · H.264 + AAC</option><option value=hevc>MP4 · HEVC + AAC</option>
+<option value=gpu>MP4 · AMD H.264 + AAC (VA-API)</option><option value=gpu265>MP4 · AMD HEVC + AAC (VA-API)</option>
+<option value=mkv>MKV · H.264 + FLAC</option><option value=mov>MOV · ProRes 422 + PCM</option>
+<option value=webm>WebM · VP9 + Opus</option><option value=avi>AVI · MPEG-4 + MP3</option>
+</select></label><label>Video quality<select id=quality><option value=high>High quality</option><option value=normal selected>Balanced</option><option value=small>Smaller file</option></select></label>
+<p id=hint></p></article>
+<article><label>Audio tracks<select id=track disabled><option>Open a video first</option></select></label>
+<label>Channels<select id=mix><option value=stereo>Stereo</option><option value=keep>Keep source channels</option></select></label>
+<p id=sound></p></article>
+</div>
+<footer><label><input type=checkbox id=choose> Choose export folder</label><button id=start disabled>Convert video</button></footer>
+</main>
+<p id=msg role=status>By default, converted files are saved beside the original.</p><progress hidden id=bar max=100></progress>
+<script>
+const $=id=>document.getElementById(id), msg=t=>$('msg').textContent=t;
+let meta=null,busy=false;
+async function api(action,data={}){
+ const result=await (await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value,...data})})).json();
+ if(result.error)throw Error(result.error);return result
+}
+async function task(fn){
+ if(busy)return;busy=true;document.querySelector('main').inert=true;
+ try{await fn()}catch(err){msg(err.message)}finally{busy=false;document.querySelector('main').inert=false;$('bar').hidden=true}
+}
+function settings(){
+ let p=$('profile').value,keep=['mov','mkv'].includes(p),silent=meta&&!meta.tracks.length;
+ $('quality').disabled=p==='mov';$('mix').disabled=!keep||silent;$('mix').value=keep?'keep':'stereo';
+ $('hint').textContent=({mov:'For DaVinci Resolve. ProRes 422 creates large files.',mkv:'Lossless FLAC audio for archiving.',webm:'For web playback. VP9 can take longer.',avi:'Legacy format for older players.',hevc:'Efficient compression for newer devices.'})[p]||(p.startsWith('gpu')?'Uses your GPU through VA-API.':'Wide playback support on phones and PCs.');
+ $('sound').textContent=silent?'No audio in the source. Output will be silent.':(keep?'48 kHz audio. Keep surround or mix down to stereo.':'48 kHz stereo at 192 kbps per track.');
+}
+function reset(){
+ meta=null;$('start').disabled=true;$('name').textContent='Drop a video here';$('details').textContent='Open a file to see its tracks.';
+ $('track').replaceChildren(new Option('Open a video first'));$('track').disabled=true;$('choose').disabled=false;$('choose').checked=false;settings();msg('')
+}
+async function openClip(path){
+ reset();$('path').value=path;msg('Reading streams…');meta=await api('probe');
+ $('name').textContent=meta.name;$('details').textContent=meta.video+' · '+Math.round(meta.duration)+' s · '+meta.tracks.length+' audio tracks';
+ $('track').replaceChildren(new Option(meta.tracks.length?'All audio tracks':'No audio','all'),...meta.tracks.map((t,i)=>new Option(t,i)));
+ $('track').disabled=!meta.tracks.length;$('start').disabled=false;
+ $('choose').checked=$('choose').disabled=meta.temporary;settings();
+ msg(meta.temporary?'The browser hid the source folder. Choose a folder when converting.':'Ready. The original will be kept.')
+}
+$('profile').onchange=settings;settings();
+$('path').oninput=reset;$('path').onkeydown=e=>{if(e.key==='Enter')$('load').click()};
+$('load').onclick=()=>task(()=>openClip($('path').value.trim()));
+$('browse').onclick=()=>task(async()=>{const r=await api('pick');if(r.path)await openClip(r.path)});
+window.ondragover=e=>{e.preventDefault();if(!busy)$('drop').classList.add('over')};
+window.ondragleave=e=>{if(!e.relatedTarget)$('drop').classList.remove('over')};
+window.ondrop=e=>{
+ e.preventDefault();$('drop').classList.remove('over');if(busy)return;
+ const files=e.dataTransfer.files;if(files.length!==1)return msg('Drop one clip at a time.');
+ const file=files[0],uri=e.dataTransfer.getData('text/uri-list').split(/\\r?\\n/).find(t=>t.startsWith('file:'));
+ task(async()=>{
+ let path;
+ if(uri)try{let u=new URL(uri);if(!u.host)path=(await api('match',{path:decodeURIComponent(u.pathname),name:file.name,size:file.size,modified:file.lastModified})).path}catch{}
+ if(!path){
+ msg('Making a temporary local copy…');
+ let r=await (await fetch('/drop',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)},body:file})).json();
+ if(r.error)throw Error(r.error);path=r.path
+ }
+ await openClip(path)
+ })
+};
+$('start').onclick=()=>task(async()=>{
+ msg($('choose').checked?'Choose a folder in KDE…':'Starting conversion…');
+ const {job}=await api('convert',{profile:$('profile').value,quality:$('quality').value,track:$('track').value,stereo:$('mix').value==='stereo',choose:$('choose').checked});
+ let r;
+ while(!r){
+  await new Promise(resolve=>setTimeout(resolve,650));
+  const s=await (await fetch('/status/'+job)).json();
+  if(s.message)msg(s.message+(s.percent==null?'':' '+s.percent+'%'));
+  $('bar').hidden=s.percent==null;$('bar').value=s.percent||0;r=s.result
+ }
+ if(r.error)throw Error(r.error);
+ msg(r.cancelled?'Conversion cancelled.':'Saved '+r.output+' · '+r.audio+' audio track(s)')
+
+});
+</script></html>

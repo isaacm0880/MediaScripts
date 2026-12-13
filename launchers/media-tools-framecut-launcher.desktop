@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Framecut
+Comment=Detect black bars and crop local videos
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/framecut"
+Icon=transform-crop
+Terminal=true
+Categories=X-MediaTools;

@@ -1,0 +1,160 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Framecut · MediaScripts</title>
+<style>
+*{box-sizing:border-box}body{background:#101214;color:#f4f5f6;font:15px system-ui;margin:5vh auto;padding:0 4%;max-width:1340px}
+header,.row,footer{display:flex;align-items:center;gap:12px}header,footer{justify-content:space-between}
+header{border-bottom:1px solid #32353a;padding-bottom:22px}strong{font-size:21px;letter-spacing:-1px}
+b,small{color:#aff581}small{font:13px monospace}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.05em;margin:36px 0 20px}
+input,button,select{font:inherit;color:inherit;border:1px solid #383b40;border-radius:9px;background:#24272b;padding:12px;min-width:0}
+input,select{width:100%}button{cursor:pointer;white-space:nowrap;font-weight:600}button:hover{border-color:#aff581}
+.primary{color:#11200b;background:#aff581}button:disabled{opacity:.42;cursor:default}
+main{display:grid;grid-template-columns:1fr 318px;gap:20px;margin-top:22px}
+section,aside{border:1px solid #303338;border-radius:16px;background:#191c1f;min-width:0;padding:20px}
+#stage{display:grid;place-items:center;min-height:340px;aspect-ratio:16/10;background:radial-gradient(#282c30 1px,transparent 1px) 0 0/15px 15px,#101214;border-radius:10px;overflow:hidden;color:#aaa;text-align:center;width:100%}
+canvas{max-width:100%;max-height:100%;min-height:0}label,footer,p{color:#aeb4bd;font-size:14px}label{display:block;margin-top:16px}input,select{color:white}label input,label select{margin-top:7px}
+#exportBtn{width:100%;margin-top:22px}footer{margin-top:15px}input[type=range]{accent-color:#aff581;padding:0}
+#msg{white-space:pre-wrap;overflow-wrap:anywhere}#mode{padding:7px 12px;font-size:13px}
+@media(max-width:830px){main{grid-template-columns:1fr}.row.source{flex-wrap:wrap}#stage{min-height:200px}body{margin-top:22px}}
+#stage.over{outline:2px dashed #aff581;background:#203225}
+#empty{line-height:1.9;padding:16px}#empty strong{color:#eef4e9}
+select{max-width:100%}#ratio{font-size:14px}
+</style>
+<header><strong><b>◩</b> Framecut</strong><small>● Local processing</small></header>
+<h1>Remove black bars</h1>
+<div class="row source"><input id="path" placeholder="Paste a local video path or browse…" aria-label="Video path"><button id="pick">Browse…</button><button class="primary" id="analyse">Analyse</button></div>
+<p id="msg" role=status>Choose a video to detect its borders. Your original stays untouched.</p>
+<main><section>
+<div id="stage"><div id="empty"><strong>Drop a video here</strong><br>or use Browse to open it directly<br><small>If the path is hidden, choose a folder at export</small></div><canvas hidden></canvas></div>
+<footer><span id="size">Frame preview</span><button id="mode" disabled>Show cropped</button></footer>
+<label>Preview position <small id="pos"></small><input aria-label="Preview position" id="seek" type=range min=0 max=95 value=35 disabled></label>
+</section><aside>
+<div class=row><strong>Crop</strong><small id="status"></small></div>
+<label>Aspect ratio<select id="ratio" disabled>
+<option value="auto">Auto · remove bars only</option>
+<option value="1.3333333333">4:3 · Classic TV</option>
+<option value="1.375">1.375:1 · Academy</option>
+<option value="1.666666667">1.66:1 · European cinema</option>
+<option value="1.777777778">16:9 · Widescreen</option>
+<option value="1.85">1.85:1 · Flat cinema</option>
+<option value="1.90">1.90:1 · Digital IMAX</option>
+<option value="2">2:1 · Univisium</option>
+<option value="2.33333333">21:9 · Ultrawide</option>
+<option value="2.35">2.35:1 · Classic scope</option>
+<option value="2.39">2.39:1 · CinemaScope</option>
+<option value="2.40">2.40:1 · Wide cinema</option>
+<option value="1">1:1 · Square</option>
+<option value="0.8">4:5 · Portrait</option>
+<option value="0.5625">9:16 · Vertical</option>
+<option value="custom">Custom margins</option></select></label>
+<div class=row><label>Left<input id="l" type=number min=0 step=2 value=0></label><label>Right<input id="r" type=number min=0 step=2 value=0></label></div>
+<div class=row><label>Top<input id="t" type=number min=0 step=2 value=0></label><label>Bottom<input id="b" type=number min=0 step=2 value=0></label></div>
+<label>Encoder<select id="encoder"><option value="vaapi-hevc">GPU · HEVC (VA-API)</option><option value="vaapi-h264">GPU · H.264 (VA-API)</option><option value="x264">CPU · H.264</option><option value="x265">CPU · HEVC</option></select></label>
+<div class=row><label>Container<select id="container"><option>mkv</option><option>mp4</option><option>mov</option></select></label><label>QP / CRF<input type=number id="quality" min=1 max=51 value=18></label></div>
+<button class=primary id="exportBtn" disabled>Export beside original</button>
+</aside></main>
+<script>
+const $=id=>document.getElementById(id), c=document.querySelector('canvas'), ctx=c.getContext('2d'), edges=['l','r','t','b'];
+let info,img,after=false,crop='',busy=false;
+let stagedPath='';
+function reset(){
+ $('ratio').value='auto';$('ratio').disabled=true;
+ $('exportBtn').textContent=$('path').value===stagedPath&&stagedPath?'Choose folder & export…':'Export beside original';
+ info=img=null;after=false;c.hidden=true;$('empty').hidden=false;$('status').textContent='';$('size').textContent='Frame preview';$('pos').textContent='';$('mode').textContent='Show cropped';$('msg').textContent='Ready to analyse';edges.forEach(e=>$(e).value=0);draw()
+}
+function draw(){
+ $('mode').disabled=!img;$('seek').disabled=!info;$('exportBtn').disabled=true;
+ if(!info)return;
+ let [x,r,y,b]=edges.map(e=>$(e).valueAsNumber),w=info.w-x-r,h=info.h-y-b;
+ let valid=[x,y,r,b,w,h].every(v=>Number.isInteger(v)&&v>=0&&v%2===0)&&w>=2&&h>=2;
+ $('size').textContent=valid?info.w+' × '+info.h+' → '+w+' × '+h:'Use even margins within the frame';
+ crop=[w,h,x,y].join(':');
+ $('exportBtn').disabled=busy||!valid||!img||!(x+r+y+b)||!$('quality').value||!$('quality').validity.valid;
+ if(!img)return;
+ c.hidden=false;$('empty').hidden=true;
+ let scale=Math.min(1280/info.w,760/info.h,1);
+ c.width=(after&&valid?w:info.w)*scale;c.height=(after&&valid?h:info.h)*scale;
+ c.style.aspectRatio=(after&&valid?w/h:info.w/info.h)*info.sar;ctx.scale(scale,scale);
+ if(after&&valid)ctx.translate(-x,-y);
+ ctx.drawImage(img,0,0,info.w,info.h);
+ if(!after&&valid){
+ ctx.fillStyle='#030509aa';ctx.beginPath();ctx.rect(0,0,info.w,info.h);ctx.rect(x,y,w,h);ctx.fill('evenodd');
+ ctx.strokeStyle='#aff581';ctx.lineWidth=3/scale;ctx.strokeRect(x,y,w,h)
+ }
+}
+async function api(action){
+ let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value})});
+ let data=await res.json();if(data.error)throw Error(data.error);return data
+}
+async function frame(){
+ img=null;c.hidden=true;
+ let pic=new Image();pic.src=(await api('frame')).src;await pic.decode();img=pic;
+ $('pos').textContent=(info.seconds*$('seek').value/100).toFixed(1)+' s';
+ return info.status==='VALIDATED'?'Green outline marks the area to keep. Check the crop before exporting.':'Check the frame and adjust the margins manually before exporting.'
+}
+async function task(message,fn){
+ if(busy)return;busy=true;document.querySelector('main').inert=true;document.querySelector('.source').inert=true;$('msg').textContent=message;
+ try{$('msg').textContent=await fn()}catch(e){$('msg').textContent=e.message}
+ finally{busy=false;document.querySelector('main').inert=false;document.querySelector('.source').inert=false;draw()}
+}
+function rectangle(info,ratio){
+ const [w,h,x,y]=info.crop?info.crop.split(':').map(Number):[info.w,info.h,0,0];
+ if(ratio==='auto')return [x,info.w-x-w,y,info.h-y-h];
+ const target=Number(ratio)/info.sar;
+ const even=n=>2*Math.round(n/2);
+ const cw=Math.min(w,even(h*target)),ch=Math.min(h,even(w/target));
+ const left=x+even((w-cw)/2),top=y+even((h-ch)/2);
+ return [left,info.w-left-cw,top,info.h-top-ch]
+}
+function applyRatio(){
+ if(!info||$('ratio').value==='custom')return;
+ rectangle(info,$('ratio').value).forEach((v,i)=>$(edges[i]).value=v);
+ draw()
+}
+$('ratio').onchange=applyRatio;
+edges.forEach(id=>$(id).addEventListener('input',()=>{$('ratio').value='custom'}));
+window.addEventListener('dragover',e=>{
+ e.preventDefault();if(!busy)$('stage').classList.add('over')
+});
+window.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('stage').classList.remove('over')});
+window.addEventListener('drop',async e=>{
+ e.preventDefault();$('stage').classList.remove('over');if(busy)return;
+ let files=e.dataTransfer.files;
+ if(files.length!==1){$('msg').textContent='Drop one video at a time.';return}
+ let file=files[0],path;
+ const uri=e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(line=>line.startsWith('file:'));
+ if(uri){
+  try{
+   const url=new URL(uri);
+   if(!url.host&&url.protocol==='file:'){
+    const candidate=decodeURIComponent(url.pathname);
+    await task('Checking the original location…',async()=>{
+     const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'match',path:candidate,name:file.name,size:file.size,modified:file.lastModified})});
+     path=(await res.json()).path;return 'Ready'
+    });
+    if(path){$('path').value=path;analyse();return}
+   }
+  }catch{}
+ }
+ await task('Making a temporary local copy of '+file.name+'…',async()=>{
+  let res=await fetch('/drop',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)},body:file});
+  let data=await res.json();if(data.error)throw Error(data.error);
+  path=data.path;return 'Ready'
+ });
+ if(path){stagedPath=path;$('path').value=path;analyse()}
+});
+function analyse(){reset();task('Checking borders across the clip…',async()=>{
+ info=await api('analyse');$('status').textContent=info.status;$('path').value=info.path;
+ $('ratio').disabled=false;applyRatio()
+ return frame()
+})}
+$('pick').onclick=async()=>{let path;await task('Choose a video in KDE…',async()=>{path=(await api('pick')).path;return 'Selection cancelled'});if(path){$('path').value=path;analyse()}};
+$('path').oninput=reset;$('analyse').onclick=analyse;
+$('mode').onclick=()=>{after=!after;$('mode').textContent=after?'Show original':'Show cropped';draw()};
+$('seek').onchange=()=>task('Reading frame…',frame);
+[...edges,'quality'].forEach(id=>$(id).oninput=draw);
+$('exportBtn').onclick=()=>task($('path').value===stagedPath?'Choose a folder in KDE to start encoding…':'Encoding and verifying output…',async()=>{
+ const result=await api('export');
+ return result.cancelled?'Export cancelled. Your crop is still ready.':'Saved to '+result.output
+});
+</script></html>

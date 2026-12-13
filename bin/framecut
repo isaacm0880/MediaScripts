@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+root=$(dirname "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")")
+exec python3 "$root/lib/framecut/local-ui.py"
