@@ -24,14 +24,32 @@ def pictures(path):
     from mutagen.id3 import ID3
     from mutagen.mp4 import MP4Tags
     from mutagen.flac import Picture
+    from mutagen.apev2 import APEv2
 
     raw = mutagen.File(path)
     tags = raw.tags
     if isinstance(tags, ID3):
         pics = [
-            dict(data=p.data, mime=p.mime, type=int(p.type), description=p.desc)
+            dict(
+                data=p.data,
+                mime=p.mime,
+                type=int(p.type),
+                description=p.desc,
+                id3Key=p.HashKey,
+            )
             for p in tags.getall("APIC")
         ]
+        import json
+
+        try:
+            order = json.loads(str(tags.get("TXXX:MEDIASCRIPTS_ART_ORDER", "[]")))
+            pics.sort(
+                key=lambda pic: (
+                    order.index(pic["id3Key"]) if pic["id3Key"] in order else len(order)
+                )
+            )
+        except (ValueError, TypeError):
+            pass
     elif isinstance(tags, MP4Tags):
         pics = [
             dict(
@@ -42,6 +60,52 @@ def pictures(path):
             )
             for p in tags.get("covr", [])
         ]
+    elif isinstance(tags, APEv2):
+        import json
+
+        pics = []
+        for key, value in tags.items():
+            if (
+                str(key).lower().startswith("cover art")
+                and getattr(value, "kind", 0) == 1
+            ):
+                blob = bytes(value)
+                filename, separator, data = blob.partition(b"\0")
+                if not separator:
+                    continue
+                kind = (
+                    4
+                    if "back" in key.lower()
+                    else 5
+                    if "leaflet" in key.lower()
+                    else 6
+                    if "media" in key.lower()
+                    else 8
+                    if "artist" in key.lower()
+                    else 3
+                    if "front" in key.lower()
+                    else 0
+                )
+                mime = info(data)["mime"]
+                pics.append(
+                    dict(
+                        data=data,
+                        mime=mime,
+                        type=kind,
+                        description=filename.decode("utf8", "replace"),
+                        apeKey=key,
+                        apeType=kind,
+                    )
+                )
+        try:
+            order = json.loads(str(tags.get("MEDIASCRIPTS_ART_ORDER", "[]")))
+        except ValueError:
+            order = []
+        pics.sort(
+            key=lambda pic: (
+                order.index(pic["apeKey"]) if pic["apeKey"] in order else len(order)
+            )
+        )
     else:
         frames = getattr(raw, "pictures", None)
         if frames is None:
@@ -133,6 +197,10 @@ def data_url(data, mime):
 
 
 def prepare(request):
+    if request.get("useDefaults"):
+        import music
+
+        request = {**music.settings().get("artworkDefaults", {}), **request}
     data = (
         asset(request["asset"])
         if request.get("asset")
@@ -284,9 +352,10 @@ def resolve(pics, request):
 
 def edit(path, request):
     import mutagen
-    from mutagen.id3 import ID3, APIC
+    from mutagen.id3 import ID3, APIC, TXXX
     from mutagen.mp4 import MP4Tags, MP4Cover
     from mutagen.flac import Picture
+    from mutagen.apev2 import APEv2, APEBinaryValue
 
     raw = mutagen.File(path)
     if raw.tags is None:
@@ -295,11 +364,13 @@ def edit(path, request):
     if isinstance(raw.tags, ID3):
         raw.tags.delall("APIC")
         used = set()
+        order = []
         for i, p in enumerate(pics):
             desc = p.get("description", "")
             while desc in used:
                 desc += " [" + str(i) + "]"
             used.add(desc)
+            order.append("APIC:" + desc)
             raw.tags.add(
                 APIC(
                     encoding=3,
@@ -309,6 +380,11 @@ def edit(path, request):
                     data=p["data"],
                 )
             )
+        import json
+
+        raw.tags.add(
+            TXXX(encoding=3, desc="MEDIASCRIPTS_ART_ORDER", text=[json.dumps(order)])
+        )
     elif isinstance(raw.tags, MP4Tags):
         if any(pic["type"] != 3 for pic in pics):
             raise ValueError(
@@ -322,6 +398,38 @@ def edit(path, request):
             MP4Cover(p["data"], imageformat=14 if p["mime"] == "image/png" else 13)
             for p in pics
         ]
+    elif isinstance(raw.tags, APEv2):
+        import json
+
+        for key in list(raw.tags):
+            if (
+                str(key).lower().startswith("cover art")
+                and getattr(raw.tags[key], "kind", 0) == 1
+            ):
+                del raw.tags[key]
+        order = []
+        used = set()
+        names = {
+            3: "Front",
+            4: "Back",
+            5: "Leaflet",
+            6: "Media",
+            8: "Artist",
+            0: "Other",
+        }
+        for i, pic in enumerate(pics):
+            key = (
+                pic.get("apeKey") if pic.get("apeType") == pic["type"] else None
+            ) or "Cover Art (" + names.get(pic["type"], "Other") + ")"
+            while key.lower() in used:
+                key += " [" + str(i) + "]"
+            used.add(key.lower())
+            order.append(key)
+            name = pic.get("description") or "cover." + (
+                "png" if pic["mime"] == "image/png" else "jpg"
+            )
+            raw.tags[key] = APEBinaryValue(name.encode("utf8") + b"\0" + pic["data"])
+        raw.tags["MEDIASCRIPTS_ART_ORDER"] = json.dumps(order)
     else:
         objects = []
         for p in pics:

@@ -244,3 +244,73 @@ class Organisation(unittest.TestCase):
             music.undo(music.api(dict(action="history"))["rows"][0]["id"])
             self.assertEqual(music.filehash(p), before)
             self.assertFalse(dest.exists())
+
+    def test_partial_sidecar_and_interrupted_restore_can_resume(self):
+        p = self.tone()
+        music.scan(self.library)
+        before = music.filehash(p)
+        plan = music.plan(
+            dict(
+                paths=[str(p)],
+                changes={"title": ["New"]},
+                sidecars={
+                    str(p): [
+                        dict(name="{stem}.lrc", text="[00:00]日本語", kind="lyrics")
+                    ]
+                },
+            )
+        )
+        side = p.with_suffix(".lrc")
+        real = storage.shutil.copyfileobj
+
+        def interrupt(src, out, *args, **kwargs):
+            if str(out.name) == str(side):
+                out.write(src.read(4))
+                out.flush()
+                os.fsync(out.fileno())
+                raise OSError(errno.ENOSPC, "Full during sidecar")
+            return real(src, out, *args, **kwargs)
+
+        with (
+            patch.object(
+                storage.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "unsupported")
+            ),
+            patch.object(storage.shutil, "copyfileobj", side_effect=interrupt),
+            self.assertRaises(OSError),
+        ):
+            music.execute(plan["id"])
+        key = music.api(dict(action="history"))["rows"][0]["id"]
+        self.assertEqual(side.read_bytes(), "[00:00]日本語".encode()[:4])
+        recovery.recover(dict(id=key, mode="resume", confirm=True))
+        self.assertEqual(side.read_text(), "[00:00]日本語")
+        with (
+            patch.object(
+                storage,
+                "restore_copy",
+                side_effect=OSError(errno.ENOSPC, "Full during restore"),
+            ),
+            self.assertRaises(OSError),
+        ):
+            music.undo(key)
+        self.assertEqual(recovery.load(key)["status"], "restoring")
+        recovery.recover(dict(id=key, mode="restore", confirm=True))
+        self.assertEqual(music.filehash(p), before)
+        self.assertFalse(side.exists())
+
+    def test_explicit_remount_revalidation_retains_known_data(self):
+        p, dest, record, before, audio = self.partial_move()
+        key = record["id"]
+        known = recovery.load(key)
+        known["sourceGuard"] = dict(known["sourceGuard"], inode=-1)
+        known["destGuard"] = dict(known["destGuard"], inode=-1)
+        recovery.save(key, known)
+        with self.assertRaisesRegex(ValueError, "Storage changed"):
+            recovery.recover(dict(id=key, mode="resume", confirm=True))
+        with self.assertRaises(ValueError):
+            recovery.recover(dict(id=key, mode="revalidate"))
+        recovery.recover(dict(id=key, mode="revalidate", confirm=True))
+        self.assertEqual(music.filehash(p), before)
+        recovery.recover(dict(id=key, mode="resume", confirm=True))
+        self.assertEqual(music.audiohash(dest), audio)
+        music.undo(key)
+        self.assertEqual(music.filehash(p), before)

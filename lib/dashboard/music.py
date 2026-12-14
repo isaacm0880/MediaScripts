@@ -70,7 +70,7 @@ def settings(values=None):
                     "INSERT OR REPLACE INTO settings VALUES (?,?)", (k, json.dumps(v))
                 )
         return {
-            **music_state.DEFAULTS,
+            **__import__("copy").deepcopy(music_state.DEFAULTS),
             **{
                 r["key"]: json.loads(r["value"])
                 for r in c.execute("SELECT * FROM settings")
@@ -119,17 +119,16 @@ def read(p):
     easy = mutagen.File(p, easy=True)
     if raw is None or easy is None:
         raise ValueError("Unsupported audio format")
-    tags = {
-        k: [str(v) for v in vs]
-        for k, vs in (easy.tags or {}).items()
-        if k.lower() not in ("metadata_block_picture", "coverart", "coverartmime")
-    }
+    import music_tags
+
+    tags = music_tags.text_tags(raw, easy)
     art = bool(
         getattr(raw, "pictures", [])
         or (
             raw.tags
             and (
-                raw.tags.get("covr")
+                any(str(key).lower().startswith("cover art") for key in raw.tags)
+                or raw.tags.get("covr")
                 or raw.tags.get("metadata_block_picture")
                 or getattr(raw.tags, "getall", lambda k: [])("APIC")
             )
@@ -158,6 +157,14 @@ def scan(root, report=lambda p: None):
     import music_storage
 
     root_identity = music_storage.root_guard(root)
+    import fnmatch
+
+    scan_preferences = settings()
+    excluded = []
+    extensions = {
+        str(ext).lower() if str(ext).startswith(".") else "." + str(ext).lower()
+        for ext in scan_preferences.get("scanExtensions", [])
+    } or EXTENSIONS
     count = 0
     errors = []
     seen = set()
@@ -165,10 +172,26 @@ def scan(root, report=lambda p: None):
         for folder, dirs, files in os.walk(
             root, followlinks=False, onerror=lambda e: errors.append(str(e))
         ):
-            dirs[:] = [d for d in dirs if not d.startswith(".media-tools")]
+            keep = []
+            for directory in dirs:
+                candidate = Path(folder) / directory
+                relative = str(candidate.relative_to(root))
+                if directory.startswith(".media-tools") or any(
+                    fnmatch.fnmatch(directory, pattern)
+                    or fnmatch.fnmatch(relative, pattern)
+                    for pattern in scan_preferences.get("scanExclude", [])
+                ):
+                    excluded.append(candidate)
+                else:
+                    keep.append(directory)
+            dirs[:] = keep
             for name in files:
                 p = Path(folder) / name
-                if p.suffix.lower() not in EXTENSIONS or p.is_symlink():
+                if (
+                    p.name.startswith(".media-tools")
+                    or p.suffix.lower() not in extensions
+                    or p.is_symlink()
+                ):
                     continue
                 seen.add(str(p))
                 old = c.execute(
@@ -206,7 +229,13 @@ def scan(root, report=lambda p: None):
             for row in c.execute(
                 "SELECT path FROM tracks WHERE root=?", (str(root),)
             ).fetchall():
-                if row["path"] not in seen:
+                if (
+                    row["path"] not in seen
+                    and Path(row["path"]).suffix.lower() in extensions
+                    and not any(
+                        Path(row["path"]).is_relative_to(folder) for folder in excluded
+                    )
+                ):
                     c.execute("DELETE FROM tracks WHERE path=?", (row["path"],))
     return dict(message=f"Indexed {count} changed files. " + "\n".join(errors))
 
@@ -559,6 +588,16 @@ def plan(d):
                         )
                     )
     for row in rows:
+        native = (
+            d.get("perFileNative", {}).get(row["path"], d.get("nativeLyrics")) or {}
+        )
+        native = {
+            key: value
+            for key, value in native.items()
+            if ("lyrics" if key == "plain" else "syncedlyrics") not in locked
+        }
+        if native:
+            row["nativeLyrics"] = music_lyrics.validate_native(row["path"], native)
         request = d.get("perFileArt", {}).get(row["path"], d.get("art"))
         specs = list(d.get("sidecars", {}).get(row["path"], []))
         specs = [
@@ -643,6 +682,15 @@ def save_tags(p, changes):
         f = mutagen.File(p, easy=True)
         if f.tags is None:
             f.add_tags()
+        from mutagen.id3 import ID3
+        from mutagen.apev2 import APEv2
+
+        if isinstance(f.tags, ID3):
+            music_tags.write_raw_id3(f, {key: values})
+            continue
+        if isinstance(f.tags, APEv2):
+            music_tags.write_ape(f, {key: values})
+            continue
         try:
             if values:
                 f[key] = values
@@ -747,6 +795,44 @@ def _legacy_undo(key):
     return dict(message="Original restored. Rescan to refresh.")
 
 
+@exclusive
+def retention(d):
+    days = int(settings().get("retentionDays") or 0)
+    if days <= 0:
+        return dict(rows=[])
+    cutoff = time.time() - days * 86400
+    with db() as c:
+        rows = [
+            dict(id=r["id"], **json.loads(r["record"]))
+            for r in c.execute("SELECT * FROM transactions")
+        ]
+    expired = [
+        r
+        for r in rows
+        if r["status"] in ("completed", "restored")
+        and r["time"] < cutoff
+        and Path(r["backup"]).is_file()
+    ]
+    if d.get("confirm"):
+        allowed = set(d.get("ids", []))
+        for r in expired:
+            if r["id"] in allowed:
+                Path(r["backup"]).unlink()
+                for side in r.get("sidecars", []) + r.get("companions", []):
+                    if side.get("backup"):
+                        Path(side["backup"]).unlink(missing_ok=True)
+                r["backupExpired"] = True
+                with db() as c:
+                    c.execute(
+                        "UPDATE transactions SET record=? WHERE id=?",
+                        (
+                            json.dumps({k: v for k, v in r.items() if k != "id"}),
+                            r["id"],
+                        ),
+                    )
+    return dict(rows=expired)
+
+
 def api(d):
     a = d["action"]
     if a == "settings":
@@ -845,40 +931,7 @@ def api(d):
             images=music_art.view(track(d["path"])["path"], d.get("thumbnail", False))
         )
     if a == "retention":
-        days = int(settings().get("retentionDays") or 0)
-        if days <= 0:
-            return dict(rows=[])
-        cutoff = time.time() - days * 86400
-        with db() as c:
-            rows = [
-                dict(id=r["id"], **json.loads(r["record"]))
-                for r in c.execute("SELECT * FROM transactions")
-            ]
-        expired = [
-            r
-            for r in rows
-            if r["status"] in ("completed", "restored")
-            and r["time"] < cutoff
-            and Path(r["backup"]).is_file()
-        ]
-        if d.get("confirm"):
-            allowed = set(d.get("ids", []))
-            for r in expired:
-                if r["id"] in allowed:
-                    Path(r["backup"]).unlink()
-                    for side in r.get("sidecars", []):
-                        if side.get("backup"):
-                            Path(side["backup"]).unlink(missing_ok=True)
-                    r["backupExpired"] = True
-                    with db() as c:
-                        c.execute(
-                            "UPDATE transactions SET record=? WHERE id=?",
-                            (
-                                json.dumps({k: v for k, v in r.items() if k != "id"}),
-                                r["id"],
-                            ),
-                        )
-        return dict(rows=expired)
+        return retention(d)
     if a == "history":
         with db() as c:
             return dict(

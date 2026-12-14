@@ -186,7 +186,9 @@
     <div class="row">
       <h1 class="grow">Music Manager</h1>
       <button id="history">Restoration history</button
-      ><button id="settings">Library settings</button>
+      ><button id="settings">Library settings</button
+      ><button id="draftRecovery">Draft recovery</button
+      ><button id="recovery">Recovery</button>
     </div>
     <p id="status" role="status">
       Add a disposable or existing library folder to begin a read-only scan.
@@ -245,6 +247,7 @@
         ><button id="lyricManager">Lyrics & timing</button
         ><button id="enrichment">Batch enrichment</button
         ><button id="enrichReview">Review staged enrichment</button
+        ><button id="organise">Organise library</button
         ><button id="refresh">Refresh</button
         ><button id="identify">Find metadata</button
         ><span id="selection"></span>
@@ -616,6 +619,7 @@
       if (version !== selectionVersion) return;
       selectedInfo = result;
       for (const key of result.fields) field(key);
+      if (reset) window.musicManage?.saveMetadata();
     }
     function field(key) {
       let label = el("label"),
@@ -623,7 +627,9 @@
         apply = el("input"),
         lock = el("input"),
         input = el(
-          ["lyrics","syncedlyrics","comment"].includes(key) ? "textarea" : "input",
+          ["lyrics", "syncedlyrics", "comment"].includes(key)
+            ? "textarea"
+            : "input",
         );
       apply.type = lock.type = "checkbox";
       lock.checked = (config.locks || []).includes(key);
@@ -636,10 +642,12 @@
       input.oninput = () => {
         apply.checked = true;
         draft[key] = input.value;
+        window.musicManage?.saveMetadata();
       };
       apply.onchange = () => {
         if (apply.checked) draft[key] = input.value;
         else delete draft[key];
+        window.musicManage?.saveMetadata();
       };
       lock.title = "Lock field";
       lock.onchange = () =>
@@ -693,14 +701,20 @@
       });
     $("review").onclick = () =>
       work(async () => {
+        await window.musicManage?.flushMetadata();
         const changes = Object.fromEntries(
           Object.entries(draft).map(([k, v]) => [
             k,
-            v ? v.split("|").map((x) => x.trim()) : [],
+            v
+              ? ["lyrics", "syncedlyrics", "comment"].includes(k)
+                ? [v]
+                : v.split("|").map((x) => x.trim())
+              : [],
           ]),
         );
         plan = await call("plan", {
           paths: chosen(),
+          ...(window.musicManage?.reference() || {}),
           changes,
           art: stagedArt,
           template: $("template").value,
@@ -751,7 +765,14 @@
             node.append(
               el(
                 "pre",
-                r.rows.flatMap((x) => [x.backup, ...(x.sidecars || []).map((s) => s.backup).filter(Boolean)]).join("\n") || "No expired backups",
+                r.rows
+                  .flatMap((x) => [
+                    x.backup,
+                    ...[...(x.sidecars || []), ...(x.companions || [])]
+                      .map((s) => s.backup)
+                      .filter(Boolean),
+                  ])
+                  .join("\n") || "No expired backups",
               ),
               button("Delete these expired backups", async () => {
                 if (
@@ -936,11 +957,13 @@
       if (current) parent.sendTo("studio", current.path);
     };
     $("player").ontimeupdate = () => {
-      const text = (current?.tags.syncedlyrics || current?.tags.lyrics)?.join("\n") || "";
+      const text =
+        (current?.tags.syncedlyrics || current?.tags.lyrics)?.join("\n") || "";
       let line = "";
       for (const l of text.split("\n")) {
         const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
-        if (m && +m[1] * 60 + +m[2] <= $("player").currentTime) line = m[3].replace(/<\d+:[0-5]\d(?:\.\d+)?>/g,"");
+        if (m && +m[1] * 60 + +m[2] <= $("player").currentTime)
+          line = m[3].replace(/<\d+:[0-5]\d(?:\.\d+)?>/g, "");
       }
       $("lyric").textContent = line;
     };
@@ -1239,8 +1262,17 @@
             results.replaceChildren();
             for (const candidate of (r.releases || r.recordings || []).sort(
               (a, b) =>
-                (config.countries || []).includes(b.country) -
-                (config.countries || []).includes(a.country),
+                100 *
+                  ((config.countries || []).includes(b.country) -
+                    (config.countries || []).includes(a.country)) +
+                10 *
+                  ((config.languages || []).includes(
+                    b["text-representation"]?.language,
+                  ) -
+                    (config.languages || []).includes(
+                      a["text-representation"]?.language,
+                    )) +
+                (Number(b.score || 0) - Number(a.score || 0)) / 1000,
             )) {
               const item = el("section");
               item.append(
@@ -1428,4 +1460,5 @@
     });
   </script>
   <script src="/music/enrich.js"></script>
+  <script src="/music/manage.js"></script>
 </html>

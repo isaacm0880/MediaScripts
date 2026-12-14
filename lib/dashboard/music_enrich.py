@@ -95,12 +95,22 @@ def plan(d):
     fields = {}
     art = {}
     sides = {}
+    native = {}
     for item in items:
         path = item["path"]
         if item.get("stamp") != records[path]["stamp"]:
             raise ValueError(
                 "File changed since enrichment review; reopen the workspace"
             )
+        if item.get("sourceDraft"):
+            import music_state
+
+            music_state.validate_draft(
+                item["sourceDraft"]["key"],
+                item["sourceDraft"].get("revision"),
+                paths=[path],
+            )
+        native.setdefault(path, {}).update(item.get("nativeLyrics", {}))
         if item.get("changes"):
             fields.setdefault(path, {}).update(item["changes"])
         if item.get("art"):
@@ -108,9 +118,32 @@ def plan(d):
                 item["art"]["operations"]
             )
         sides.setdefault(path, []).extend(item.get("sidecars", []))
-    return music.plan(
-        dict(paths=paths, changes={}, perFile=fields, perFileArt=art, sidecars=sides)
+    result = music.plan(
+        dict(
+            paths=paths,
+            changes={},
+            perFile=fields,
+            perFileArt=art,
+            sidecars=sides,
+            perFileNative=native,
+        )
     )
+    with music.db() as c:
+        rows = json.loads(
+            c.execute(
+                "SELECT record FROM plans WHERE id=?", (result["id"],)
+            ).fetchone()[0]
+        )
+        for row in rows:
+            row["sourceDrafts"] = [
+                item["sourceDraft"]
+                for item in items
+                if item["path"] == row["path"] and item.get("sourceDraft")
+            ]
+        c.execute(
+            "UPDATE plans SET record=? WHERE id=?", (json.dumps(rows), result["id"])
+        )
+    return result
 
 
 def artwork_suggestions(row):
@@ -147,6 +180,48 @@ def artwork_suggestions(row):
                 )
         except ValueError:
             continue
+    priorities = music.settings().get("providerPriorities", [])
+    query = " ".join(row["tags"].get("artist", []) + row["tags"].get("album", []))
+    if (
+        query
+        and "commons" in priorities
+        and (
+            not result
+            or "coverartarchive" not in priorities
+            or priorities.index("commons") < priorities.index("coverartarchive")
+        )
+    ):
+        try:
+            commons = providers.api(dict(action="commons_art", query=query)).get(
+                "images", []
+            )[:5]
+            extras = [
+                dict(
+                    kind="artwork",
+                    url=image["image"],
+                    type=8,
+                    source="Wikimedia Commons",
+                    note="Artist/other imagery, not a verified album cover; inspect source and licence",
+                    **{
+                        k: image[k]
+                        for k in (
+                            "width",
+                            "height",
+                            "license",
+                            "sourceUrl",
+                            "attribution",
+                        )
+                        if k in image
+                    },
+                )
+                for image in commons
+            ]
+            commons_first = "coverartarchive" not in priorities or priorities.index(
+                "commons"
+            ) < priorities.index("coverartarchive")
+            result = extras + result if commons_first else result + extras
+        except ValueError:
+            pass
     return result
 
 
@@ -370,12 +445,25 @@ def api(d):
     if action == "art_inventory":
         return inventory(d["paths"], d.get("offset", 0))
     if action == "enrich_stage":
+        if d.get("draftKey"):
+            import music_state
+
+            music_state.validate_draft(
+                d["draftKey"], d.get("draftRevision"), paths=d["paths"]
+            )
         return dict(
             items=[
                 dict(
                     path=row["path"],
                     stamp=row["stamp"],
-                    **{k: d[k] for k in ("changes", "art", "sidecars") if k in d},
+                    sourceDraft=dict(key=d["draftKey"], revision=d.get("draftRevision"))
+                    if d.get("draftKey")
+                    else None,
+                    **{
+                        k: d[k]
+                        for k in ("changes", "art", "sidecars", "nativeLyrics")
+                        if k in d
+                    },
                 )
                 for row in checked(d["paths"])
             ]
@@ -419,7 +507,9 @@ def api(d):
         import music_providers
 
         result = music_providers.download_art(d["url"], public=True)
-        return dict(**music_art.prepare(result), source=d["url"])
+        return dict(
+            **music_art.prepare(dict(result, useDefaults=True)), source=d["url"]
+        )
     if action == "lyrics_read":
         return read_lyrics(d["path"])
     if action == "lyrics_parse":

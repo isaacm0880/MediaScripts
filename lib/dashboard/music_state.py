@@ -37,6 +37,7 @@ SAFE = set(DEFAULTS) | {
     "desc",
     "libraryView",
     "templates",
+    "resolution",
     "lyricsShortcut",
 }
 SECRET = re.compile(
@@ -60,7 +61,7 @@ def public(values):
 def validate(values):
     if not isinstance(values, dict):
         raise ValueError("Settings must be an object")
-    if any(SECRET.search(k) for k in values):
+    if any(SECRET.search(k) for k in values) or sanitized(values) != values:
         raise ValueError(
             "Keep service credentials in the server environment, not settings"
         )
@@ -88,6 +89,13 @@ def validate(values):
             raise ValueError(
                 "Library roots must be absolute mounted filesystem paths without credentials"
             )
+    if "scanExtensions" in values:
+        import music
+
+        if {
+            "." + x.lower().lstrip(".") for x in values["scanExtensions"]
+        } - music.EXTENSIONS:
+            raise ValueError("Unsupported scan extension")
     if "providerPriorities" in values:
         if (
             len(set(values["providerPriorities"])) != len(values["providerPriorities"])
@@ -139,22 +147,24 @@ def load(key):
             key=key, value=None, history=[], future=[], base={}, revision=0, stale=[]
         )
     document = json.loads(zlib.decompress(row["record"]))
-    stale = []
+    stale, missing = [], []
     with music.db() as c:
         for path, stamp in document.get("base", {}).items():
             current = c.execute(
                 "SELECT stamp FROM tracks WHERE path=?", (path,)
             ).fetchone()
+            if not current:
+                missing.append(path)
             if not current or current[0] != stamp:
                 stale.append(path)
-    return dict(document, key=key, updated=row["updated"], stale=stale)
+    return dict(document, key=key, updated=row["updated"], stale=stale, missing=missing)
 
 
 def draft(d):
     import music
 
     key = str(d.get("key", "metadata"))
-    if len(key) > 2048:
+    if len(key) > 8192:
         raise ValueError("Draft key too long")
     current = load(key)
     action = d["action"]
@@ -180,7 +190,13 @@ def draft(d):
         value = d.get("value")
         if len(json.dumps(value).encode()) > 16 * 1024 * 1024:
             raise ValueError("Draft exceeds 16 MiB")
-        if value == current["value"] and "history" not in d:
+        if value == current["value"] and (
+            "history" not in d
+            or (
+                d["history"][-limit:] == current["history"]
+                and d.get("future", [])[-limit:] == current["future"]
+            )
+        ):
             return current
         if "history" in d:
             current["history"] = d["history"][-limit:]
@@ -197,6 +213,10 @@ def draft(d):
         paths = [value["path"]]
     if action == "draft_rebase" or set(paths) != set(current.get("base", {})):
         current["base"] = {r["path"]: r["stamp"] for r in music.indexed_rows(paths)}
+    if action == "draft_rebase" and isinstance(value, dict):
+        for item in value.get("items", []):
+            if item.get("path") in current["base"]:
+                item["stamp"] = current["base"][item["path"]]
     current.update(value=value, revision=current["revision"] + 1)
     stored = {k: v for k, v in current.items() if k not in ("key", "updated", "stale")}
     with music.db() as c:
@@ -211,13 +231,13 @@ def draft(d):
     return load(key)
 
 
-def validate_draft(key, revision=None):
+def validate_draft(key, revision=None, paths=None):
     current = load(key)
     if current["value"] is None:
         raise ValueError("Draft is unavailable")
     if revision is not None and current["revision"] != revision:
         raise ValueError("Draft changed; review it again")
-    if current["stale"]:
+    if set(current["stale"]) & set(paths if paths is not None else current["base"]):
         raise ValueError(
             "Draft sources changed. Inspect current tags and explicitly rebase in Draft recovery before reviewing."
         )
@@ -239,7 +259,7 @@ def refs(value):
     return found
 
 
-def maintenance(active=()):
+def _maintenance(active=()):
     import music
 
     now = time.time()
@@ -301,6 +321,14 @@ def maintenance(active=()):
     )
 
 
+def maintenance(active=()):
+    import music, fcntl
+
+    with (music.home() / "write.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        return _maintenance(active)
+
+
 def api(d):
     import music
 
@@ -344,9 +372,30 @@ def api(d):
             return dict(settings=public(values))
         return public(music.settings(values))
     if action == "preview_cleanup":
-        with (music.home() / "write.lock").open("a") as lock:
-            import fcntl
-
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            return maintenance()
+        return maintenance()
     raise ValueError("Unknown state operation")
+
+
+def advance_draft(key, revision, path, stamp):
+    """Advance only a still-identical draft after its own reviewed write/undo."""
+    import music
+
+    if not key:
+        return
+    with music.db() as c:
+        row = c.execute("SELECT record FROM drafts WHERE key=?", (key,)).fetchone()
+        if not row:
+            return
+        value = json.loads(zlib.decompress(row[0]))
+        if value["revision"] != revision or path not in value.get("base", {}):
+            return
+        value["base"][path] = stamp
+        c.execute(
+            "UPDATE drafts SET record=?,updated=? WHERE key=? AND record=?",
+            (
+                zlib.compress(json.dumps(value, ensure_ascii=False).encode()),
+                time.time(),
+                key,
+                row[0],
+            ),
+        )

@@ -62,8 +62,10 @@ def lock_check(row):
         and locks & {"artwork", "pictures", "art"}
         or any("text" in s for s in row.get("sidecars", []))
         and locks & {"lyrics", "syncedlyrics"}
-        or row.get("nativeLyrics")
-        and locks & {"lyrics", "syncedlyrics"}
+        or "plain" in row.get("nativeLyrics", {})
+        and "lyrics" in locks
+        or "synced" in row.get("nativeLyrics", {})
+        and "syncedlyrics" in locks
     ):
         raise ValueError("Field locks changed. Review a new plan before writing.")
 
@@ -281,6 +283,46 @@ def clean_temps(record):
                 storage.fsync_dir(Path(path).parent)
 
 
+def update_index(record, restored=False):
+    path = Path(record["path"] if restored else record["dest"])
+    other = record["dest"] if restored else record["path"]
+    root = record["sourceRoot"] if restored else record["destRoot"]
+    try:
+        tags, duration, art = music.read(path)
+        stamp = music.stamp(path)
+        with music.db() as c:
+            if str(path) != other:
+                c.execute("DELETE FROM tracks WHERE path=?", (other,))
+            c.execute(
+                "INSERT OR REPLACE INTO tracks VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    str(path),
+                    root,
+                    stamp,
+                    json.dumps(tags),
+                    path.stat().st_size,
+                    duration,
+                    int(art),
+                    record["row"]["hash"],
+                    "",
+                ),
+            )
+        import music_state
+
+        music_state.advance_draft(
+            record["row"].get("draftKey"),
+            record["row"].get("draftRevision"),
+            str(path),
+            stamp,
+        )
+        for reference in record["row"].get("sourceDrafts", []):
+            music_state.advance_draft(
+                reference["key"], reference["revision"], str(path), stamp
+            )
+    except (ValueError, OSError) as exc:
+        record["indexWarning"] = str(exc)
+
+
 def finish(key, record):
     def journal():
         save(key, record)
@@ -357,6 +399,14 @@ def finish(key, record):
     guards(record)
     if storage.checksum(dest) != record["after"]:
         raise ValueError("Destination integrity changed; source retained")
+    for state in [*record.get("companions", []), *record.get("sidecars", [])]:
+        target = Path(state.get("dest", state["path"]))
+        if (
+            target.is_symlink()
+            or not target.is_file()
+            or storage.checksum(target) != state["after"]
+        ):
+            raise ValueError("Related destination changed; sources retained")
     if dest != p:
         for companion in record.get("companions", []):
             source = Path(companion["path"])
@@ -381,6 +431,7 @@ def finish(key, record):
         if p.exists():
             p.unlink()
             storage.fsync_dir(p.parent)
+    update_index(record)
     record["status"] = "completed"
     record["phase"] = "completed"
     record.pop("error", None)
@@ -521,12 +572,14 @@ def restore(key):
             storage.fsync_dir(Path(side["path"]).parent)
     music_sidecars.undo(record.get("sidecars", []))
     clean_temps(record)
+    update_index(record, True)
     record["status"] = "restored"
     record["phase"] = "restored"
     record.pop("error", None)
     save(key, record)
     return dict(
-        message="Original metadata, paths and companion files restored. Rescan to refresh."
+        output="",
+        message="Original metadata, paths and companion files restored. Library index refreshed.",
     )
 
 
@@ -603,11 +656,15 @@ def revalidate(key):
 def recover(d):
     if d.get("confirm") is not True:
         raise ValueError("Confirm the inspected recovery operation first")
+    if d.get("mode") not in ("resume", "restore", "revalidate"):
+        raise ValueError("Choose resume, restore or revalidate explicitly")
     key = d["id"]
     record = load(key)
     if record.get("version") != 2:
         if d.get("mode") == "restore":
-            return music.undo(key)
+            result = music.undo(key)
+            result.setdefault("output", "")
+            return result
         raise ValueError("Older journal records support restoration only")
     with (music.home() / "write.lock").open("a") as handle:
         import fcntl

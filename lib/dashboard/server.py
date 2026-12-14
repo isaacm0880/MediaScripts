@@ -256,11 +256,11 @@ class Dashboard(BaseHTTPRequestHandler):
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
         if self.tool=="music" and self.command=="GET":
-            if endpoint=='enrich.js':
+            if endpoint in ('enrich.js','manage.js'):
                 self.send_response(200)
                 self.send_header('Content-Type','text/javascript; charset=utf-8')
                 self.end_headers()
-                return self.wfile.write((HERE/'music_enrich.js').read_bytes())
+                return self.wfile.write((HERE/('music_enrich.js' if endpoint=='enrich.js' else 'music_manage.js')).read_bytes())
             return apps['convert'].Handler.send(self,(HERE/'music.html').read_bytes())
         if self.tool=="studio" and self.command=="GET":
             if endpoint: return studio.serve(self,endpoint)
@@ -349,17 +349,20 @@ class Dashboard(BaseHTTPRequestHandler):
 
 
 last_library_scan=0
-def scan_libraries():
+def scan_libraries(startup=False):
     global last_library_scan
     try:
         cfg=music.settings()
         interval=float(cfg.get('scanMinutes') or 0)
-        if interval>=1 and time.time()-last_library_scan>=interval*60:
+        if (startup and cfg.get('scanOnStart')) or interval>=1 and time.time()-last_library_scan>=interval*60:
             last_library_scan=time.time()
             for path in cfg.get('roots',[]):
                 active=jobs().all()
                 if not any(j['tool']=='music' and j['data'].get('path')==path and j['status'] in ('queued','running') for j in active):
                     jobs().submit('music',dict(action='scan',path=path),music.home())
+        import music_state
+        active=[j['data'].get('id') for j in manager.all() if j['tool']=='music' and j['data'].get('action')=='write' and j['status'] in ('queued','running')] if manager else []
+        music_state.maintenance(active)
     except (ValueError,OSError):
         pass
     timer=threading.Timer(60,scan_libraries)
@@ -374,7 +377,7 @@ if __name__ == '__main__':
         for app in apps.values():
             app.host, app.url = host, url
         signal.signal(signal.SIGTERM, signal.default_int_handler)
-        scan_libraries()
+        scan_libraries(startup=True)
         print(url, ' • Ctrl+C to stop MediaScripts', flush=True)
         threading.Timer(.4, webbrowser.open, args=[url]).start()
         try:
