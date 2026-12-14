@@ -1,3 +1,6 @@
+from fractions import Fraction
+import secrets
+from collections import deque
 import tempfile
 from urllib.parse import unquote
 import base64, json, os, re, shutil, subprocess, threading, webbrowser
@@ -40,7 +43,17 @@ def run(*args):
     return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, errors='replace')
 
-def process(data):
+jobs = {}
+
+def export_job(key, data):
+    try:
+        jobs[key] = process(data, key)
+    except Exception as exc:
+        jobs[key] = dict(error=str(exc) or 'Export failed')
+    finally:
+        lock.release()
+
+def process(data, key=None):
     if data['action']=='match':
         try:
             source=Path(data['path'])
@@ -103,13 +116,54 @@ def process(data):
             destination=Path(choice.stdout.rstrip('\n')).resolve(strict=True)
             if not destination.is_dir() or destination.is_relative_to(path.parent):
                 raise ValueError('Select a folder outside the temporary clip directory.')
-        r=run(*TOOL,'--yes','--crop',data['crop'],'--encoder',data['encoder'],
-              '--container',data['container'],'--quality',str(int(data['quality'])),
-              '--out-dir',str(destination),'--',str(path))
-        out=re.search(r'ENCODE COMPLETE: (.*)  \(',r.stdout)
-        if r.returncode or not out:
-            raise ValueError(r.stdout[-900:])
-        return dict(output=out[1])
+        probe=run('ffprobe','-v','error','-select_streams','V:0','-show_entries',
+                  'format=duration:stream=nb_frames,avg_frame_rate','-of','json',str(path))
+        meta=json.loads(probe.stdout)
+        duration=meta.get('format',{}).get('duration','')
+        seconds=float(duration) if re.fullmatch(r'\d+(?:\.\d+)?',duration) else 0
+        video=meta['streams'][0]
+        total=video.get('nb_frames','')
+        frames=int(total) if total.isdigit() else 0
+        if not frames and seconds:
+            try:
+                frames=round(seconds*Fraction(video.get('avg_frame_rate','0')))
+            except (ValueError,ZeroDivisionError):
+                frames=0
+        frame=0
+        percent=0
+        cmd=[*TOOL,'--yes','--crop',data['crop'],'--encoder',data['encoder'],
+             '--container',data['container'],'--quality',str(int(data['quality'])),
+             '--out-dir',str(destination),'--',str(path)]
+        jobs[key]=dict(stage='Encoding',percent=0 if seconds or frames else None)
+        log=deque(maxlen=30)
+        output=None
+        with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT,text=True,errors='replace',
+                              env=dict(os.environ,FRAMECUT_PROGRESS='1')) as proc:
+            for line in proc.stdout:
+                field,_,value=line.strip().partition('=')
+                if field=='frame' and value.isdigit():
+                    frame=int(value)
+                elif field=='out_time_us':
+                    # Copied artwork can leave the muxer's timestamp unavailable.
+                    if seconds and value.isdigit():
+                        fraction=int(value)/1_000_000/seconds
+                    elif frames:
+                        fraction=frame/frames
+                    else:
+                        continue
+                    percent=max(percent,min(99,int(100*fraction)))
+                    jobs[key]=dict(stage='Encoding',percent=percent)
+                elif line.strip()=='progress=end':
+                    jobs[key]=dict(stage='Verifying output',percent=99)
+                else:
+                    log.append(line)
+                    match=re.search(r'ENCODE COMPLETE: (.*)  \(',line)
+                    if match:
+                        output=match[1]
+        if proc.returncode or not output:
+            raise ValueError(''.join(log)[-900:] or 'Export failed')
+        return dict(output=output,percent=100)
     raise ValueError('Unknown operation')
 
 class Handler(BaseHTTPRequestHandler):
@@ -122,6 +176,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.headers.get('Host')==host and self.path.startswith('/progress/'):
+            key=self.path.removeprefix('/progress/')
+            return self.send(json.dumps(jobs.get(key,dict(error='Export status expired'))).encode())
         if self.path!='/' or self.headers.get('Host')!=host:
             return self.send_error(404)
         self.send((ROOT/'local-ui.html').read_bytes(),'text/html; charset=utf-8')
@@ -133,15 +190,27 @@ class Handler(BaseHTTPRequestHandler):
             size=int(self.headers['Content-Length'])
             if not lock.acquire(False):
                 raise ValueError('Another task is running.')
+            background=False
             try:
                 if self.path=='/drop':
                     response=receive(self,size)
                 elif 0<size<16384:
-                    response=process(json.loads(self.rfile.read(size)))
+                    data=json.loads(self.rfile.read(size))
+                    if data['action']=='export':
+                        if len(jobs)>=32:
+                            del jobs[next(iter(jobs))]
+                        key=secrets.token_hex(16)
+                        jobs[key]=dict(stage='Preparing export')
+                        threading.Thread(target=export_job,args=(key,data),daemon=False).start()
+                        background=True
+                        response=dict(job=key)
+                    else:
+                        response=process(data)
                 else:
                     raise ValueError('Invalid request')
             finally:
-                lock.release()
+                if not background:
+                    lock.release()
         except Exception as e:
             response=dict(error=str(e) or 'Processing failed')
         self.send(json.dumps(response).encode())

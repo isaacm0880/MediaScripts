@@ -540,7 +540,12 @@ encode_file() {
   mt_kv "Output:" "$final"
   tmp=$(mt_mktemp_file "$outdir") || { mt_err "Cannot create a temporary file in $outdir"; return 1; }
 
-  CMD=("$FFMPEG" -hide_banner -nostdin -loglevel warning -stats -y "${PRE[@]}" -i "file:$abs"
+  # Only the web UI consumes machine-readable progress.
+  local -a stats=(-stats)
+  if [[ ${FRAMECUT_PROGRESS:-0} == 1 ]]; then
+    stats=(-nostats -progress pipe:1)
+  fi
+  CMD=("$FFMPEG" -hide_banner -nostdin -loglevel warning "${stats[@]}" -y "${PRE[@]}" -i "file:$abs"
        "${MAPS[@]}" -map_metadata 0 -map_chapters 0 -filter:v:0 "$vf" -fps_mode:v:0 passthrough "${OPTS[@]}" -f "$muxer" "file:$tmp")
   mt_info "  Encoding... (progress below; Ctrl+C aborts safely)"
   "${CMD[@]}"; rc=$?
@@ -553,6 +558,27 @@ encode_file() {
   if [[ $got != "${CW}x${CH}" ]]; then
     rm -f -- "$tmp"; mt_err "Output reads back as '${got:-unreadable}', expected ${CW}x${CH}; discarded."; return 1
   fi
+  # Sample the encoded video with software decoding before publishing it.
+  local video_duration point
+  video_duration=$("$FFPROBE" -v error -select_streams v:0 -show_entries stream=duration -of csv=p=0 -i "file:$tmp" 2>/dev/null)
+  local -a points=(0)
+  if [[ $video_duration =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    mapfile -t points < <(LC_ALL=C awk -v d="$video_duration" 'BEGIN {
+      print 0
+      if (d > 12) print 9
+      if (d > 4) {printf "%.3f\n",d/2; printf "%.3f\n",d-2}
+    }')
+  elif [[ ${dur:-} =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    mapfile -t points < <(LC_ALL=C awk -v d="$dur" 'BEGIN {print 0; if (d>12) print 9; if (d>4) printf "%.3f\n",d/2}')
+  fi
+  for point in "${points[@]}"; do
+    if ! "$FFMPEG" -nostdin -v error -xerror -hwaccel none -ss "$point" -i "file:$tmp" \
+        -map 0:v:0 -frames:v 12 -f null -; then
+      rm -f -- "$tmp"
+      mt_err "Output failed software decoding near ${point}s. Try CPU x264. Original untouched."
+      return 1
+    fi
+  done
   mt_commit "$tmp" "$final" || { mt_err "Could not move the result into place: $final"; return 1; }
   mt_ok "ENCODE COMPLETE: $final  (${CW}x${CH})"
   return 0

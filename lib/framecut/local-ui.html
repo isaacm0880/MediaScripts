@@ -18,11 +18,13 @@ canvas{max-width:100%;max-height:100%;min-height:0}label,footer,p{color:#aeb4bd;
 #stage.over{outline:2px dashed #aff581;background:#203225}
 #empty{line-height:1.9;padding:16px}#empty strong{color:#eef4e9}
 select{max-width:100%}#ratio{font-size:14px}
+progress{width:100%;height:12px;accent-color:#aff581}
 </style>
 <header><strong><b>◩</b> Framecut</strong><small>● Local processing</small></header>
 <h1>Remove black bars</h1>
 <div class="row source"><input id="path" placeholder="Paste a local video path or browse…" aria-label="Video path"><button id="pick">Browse…</button><button class="primary" id="analyse">Analyse</button></div>
 <p id="msg" role=status>Choose a video to detect its borders. Your original stays untouched.</p>
+<progress id="progress" aria-label="Crop progress" max="100" hidden></progress>
 <main><section>
 <div id="stage"><div id="empty"><strong>Drop a video here</strong><br>or use Browse to open it directly<br><small>If the path is hidden, choose a folder at export</small></div><canvas hidden></canvas></div>
 <footer><span id="size">Frame preview</span><button id="mode" disabled>Show cropped</button></footer>
@@ -57,6 +59,7 @@ const $=id=>document.getElementById(id), c=document.querySelector('canvas'), ctx
 let info,img,after=false,crop='',busy=false;
 let stagedPath='';
 function reset(){
+ $('progress').hidden=true;
  $('ratio').value='auto';$('ratio').disabled=true;
  $('exportBtn').textContent=$('path').value===stagedPath&&stagedPath?'Choose folder & export…':'Export beside original';
  info=img=null;after=false;c.hidden=true;$('empty').hidden=false;$('status').textContent='';$('size').textContent='Frame preview';$('pos').textContent='';$('mode').textContent='Show cropped';$('msg').textContent='Ready to analyse';edges.forEach(e=>$(e).value=0);draw()
@@ -92,8 +95,8 @@ async function frame(){
  return info.status==='VALIDATED'?'Green outline marks the area to keep. Check the crop before exporting.':'Check the frame and adjust the margins manually before exporting.'
 }
 async function task(message,fn){
- if(busy)return;busy=true;document.querySelector('main').inert=true;document.querySelector('.source').inert=true;$('msg').textContent=message;
- try{$('msg').textContent=await fn()}catch(e){$('msg').textContent=e.message}
+ if(busy)return;busy=true;$('progress').hidden=true;document.querySelector('main').inert=true;document.querySelector('.source').inert=true;$('msg').textContent=message;
+ try{$('msg').textContent=await fn()}catch(e){$('progress').hidden=true;$('msg').textContent=e.message}
  finally{busy=false;document.querySelector('main').inert=false;document.querySelector('.source').inert=false;draw()}
 }
 function rectangle(info,ratio){
@@ -144,17 +147,29 @@ window.addEventListener('drop',async e=>{
  if(path){stagedPath=path;$('path').value=path;analyse()}
 });
 function analyse(){reset();task('Checking borders across the clip…',async()=>{
+ $('progress').removeAttribute('value');$('progress').hidden=false;
  info=await api('analyse');$('status').textContent=info.status;$('path').value=info.path;
  $('ratio').disabled=false;applyRatio()
- return frame()
+ $('progress').hidden=true;return frame()
 })}
 $('pick').onclick=async()=>{let path;await task('Choose a video in KDE…',async()=>{path=(await api('pick')).path;return 'Selection cancelled'});if(path){$('path').value=path;analyse()}};
 $('path').oninput=reset;$('analyse').onclick=analyse;
 $('mode').onclick=()=>{after=!after;$('mode').textContent=after?'Show original':'Show cropped';draw()};
 $('seek').onchange=()=>task('Reading frame…',frame);
 [...edges,'quality'].forEach(id=>$(id).oninput=draw);
-$('exportBtn').onclick=()=>task($('path').value===stagedPath?'Choose a folder in KDE to start encoding…':'Encoding and verifying output…',async()=>{
- const result=await api('export');
- return result.cancelled?'Export cancelled. Your crop is still ready.':'Saved to '+result.output
+$('exportBtn').onclick=()=>task('Preparing export…',async()=>{
+ const bar=$('progress');
+ bar.removeAttribute('value');bar.hidden=false;
+ const {job}=await api('export');
+ while(true){
+  const result=await (await fetch('/progress/'+job)).json();
+  if(result.error)throw Error(result.error);
+  if(result.cancelled){bar.hidden=true;return 'Export cancelled. Your crop is still ready.'}
+  if(result.percent!=null)bar.value=result.percent;
+  if(result.output)return '100% · Saved to '+result.output;
+  const label=result.stage==='Preparing export'&&info.path===stagedPath?'Choose a folder in KDE':result.stage;
+  $('msg').textContent=label+'…'+(result.percent==null?'':' '+result.percent+'%');
+  await new Promise(resolve=>setTimeout(resolve,500))
+ }
 });
 </script></html>
