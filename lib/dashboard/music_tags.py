@@ -40,6 +40,11 @@ def extra(raw):
         for frame in tags.getall("TXXX"):
             out.setdefault(frame.desc, list(map(str, frame.text)))
     if isinstance(tags, MP4Tags):
+        for key, values in tags.items():
+            if key.startswith("----:com.apple.iTunes:"):
+                out[key.split(":", 2)[2]] = [
+                    bytes(v).decode("utf8", errors="replace") for v in values
+                ]
         for k, v in MP4_MAP.items():
             if v in tags:
                 out[k] = [

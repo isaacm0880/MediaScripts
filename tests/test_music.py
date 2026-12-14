@@ -83,3 +83,96 @@ class Music(unittest.TestCase):
             with self.assertRaises(OSError):
                 music.execute(plan["id"])
         self.assertEqual(music.filehash(p), before)
+
+    def test_artwork(self):
+        import music_art, base64
+
+        image = self.root / "cover.jpg"
+        sp.run(["magick", "-size", "40x40", "xc:red", image], check=True)
+        for ext in ("mp3", "flac", "m4a", "ogg", "opus"):
+            p = self.make(ext)
+            music.scan(self.root)
+            digest = music.audiohash(p)
+            plan = music.plan(
+                dict(
+                    paths=[str(p)],
+                    changes={},
+                    art=dict(
+                        data=base64.b64encode(image.read_bytes()).decode(), type=3
+                    ),
+                )
+            )
+            music.execute(plan["id"])
+            self.assertEqual(len(music_art.pictures(p)), 1)
+            self.assertEqual(music.audiohash(p), digest)
+
+    def test_large_index(self):
+        import time, json
+
+        start = time.monotonic()
+        with music.db() as c:
+            c.executemany(
+                "INSERT INTO tracks VALUES (?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        str(self.root / f"{i}.flac"),
+                        str(self.root),
+                        "test",
+                        json.dumps(dict(artist=["Artist"], album=[str(i // 10)])),
+                        100,
+                        60,
+                        0,
+                        str(i),
+                        "",
+                    )
+                    for i in range(12000)
+                ],
+            )
+        result = music.listing(dict(sort="album", offset=11800))
+        self.assertEqual(len(result["rows"]), 200)
+        self.assertEqual(result["stats"]["files"], 12000)
+        self.assertLess(time.monotonic() - start, 5)
+
+    def test_provider_cache(self):
+        import io, json
+        import music_providers
+
+        payload = dict(releases=[dict(id="release", title="Candidate", score=81)])
+        with patch.object(
+            music_providers,
+            "urlopen",
+            return_value=io.BytesIO(json.dumps(payload).encode()),
+        ) as request:
+            first = music_providers.api(
+                dict(action="search", query="Synthetic", kind="release")
+            )
+            second = music_providers.api(
+                dict(action="search", query="Synthetic", kind="release")
+            )
+            self.assertEqual(first, second)
+            self.assertEqual(request.call_count, 1)
+
+    def test_unknown_fields_and_rename(self):
+        p = self.make("mp3")
+        music.save_tags(p, {"PRIVATE": ["Keep me"]})
+        music.scan(self.root)
+        original = music.filehash(p)
+        plan = music.plan(
+            dict(
+                paths=[str(p)],
+                changes={
+                    "title": ["Track"],
+                    "artist": ["Name"],
+                    "album": ["Album"],
+                    "date": ["2026"],
+                },
+                template="{artist}/{album}/{title}",
+            )
+        )
+        music.execute(plan["id"])
+        dest = self.root / "Name/Album/Track.mp3"
+        self.assertTrue(dest.exists())
+        self.assertEqual(music.read(dest)[0]["PRIVATE"], ["Keep me"])
+        row = music.api(dict(action="history"))["rows"][0]
+        music.undo(row["id"])
+        self.assertEqual(music.filehash(p), original)

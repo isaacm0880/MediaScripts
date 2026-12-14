@@ -21,13 +21,15 @@ from jobs import Jobs
 import system_info
 import audio
 import studio
+import music
+import music_providers
 import images
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
-TOOLS = (*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
+TOOLS = ('music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -252,6 +254,8 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.tool=="music" and self.command=="GET":
+            return apps['convert'].Handler.send(self,(HERE/'music.html').read_bytes())
         if self.tool=="studio" and self.command=="GET":
             if endpoint: return studio.serve(self,endpoint)
             return apps["convert"].Handler.send(self,(HERE/"studio.html").read_bytes())
@@ -275,9 +279,26 @@ class Dashboard(BaseHTTPRequestHandler):
                     attr = 'staged' if self.tool == 'crop' else 'stage'
                     uploads[result['path']] = getattr(app, attr)
                     setattr(app, attr, None)
-                elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= 1048576:
+                elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= (30000000 if self.tool=='music' else 1048576):
                     data = json.loads(self.rfile.read(size))
-                    if self.tool == 'queue':
+                    if self.tool == 'music':
+                        action=data['action']
+                        if action=='scan':
+                            result=jobs().submit('music',data,music.home())
+                        elif action=='write':
+                            if data.get('confirm') is not True:raise ValueError('Confirm the reviewed plan first.')
+                            result=jobs().submit('music',dict(action='write',id=data['id']),music.home())
+                        elif action=='pick':
+                            result=dict(path=apps['convert'].dialog('--getexistingdirectory',Path.home()))
+                        elif action=='preview':
+                            source=music.track(data['path'])
+                            result=studio.api(dict(action='preview',path=source['path'],track=0))
+                        elif action=='download_art':
+                            result=music_providers.download_art(data['url'])
+                        elif action in ('search','release','artwork','lyrics','fingerprint'):
+                            result=music_providers.api(data)
+                        else:result=music.api(data)
+                    elif self.tool == 'queue':
                         result = jobs().action(data)
                     elif self.tool in VIDEO:
                         app = apps[self.tool]
@@ -318,6 +339,25 @@ class Dashboard(BaseHTTPRequestHandler):
     do_GET = do_POST = dispatch
 
 
+last_library_scan=0
+def scan_libraries():
+    global last_library_scan
+    try:
+        cfg=music.settings()
+        interval=float(cfg.get('scanMinutes') or 0)
+        if interval>=1 and __import__("time").time()-last_library_scan>=interval*60:
+            last_library_scan=__import__("time").time()
+            for path in cfg.get('roots',[]):
+                active=jobs().all()
+                if not any(j['tool']=='music' and j['data'].get('path')==path and j['status'] in ('queued','running') for j in active):
+                    jobs().submit('music',dict(action='scan',path=path),music.home())
+    except (ValueError,OSError):
+        pass
+    timer=threading.Timer(60,scan_libraries)
+    timer.daemon=True
+    timer.start()
+
+
 if __name__ == '__main__':
     with ThreadingHTTPServer(('127.0.0.1', 0), Dashboard) as server:
         host = '127.0.0.1:' + str(server.server_port)
@@ -325,6 +365,7 @@ if __name__ == '__main__':
         for app in apps.values():
             app.host, app.url = host, url
         signal.signal(signal.SIGTERM, signal.default_int_handler)
+        scan_libraries()
         print(url, ' • Ctrl+C to stop MediaScripts', flush=True)
         threading.Timer(.4, webbrowser.open, args=[url]).start()
         try:

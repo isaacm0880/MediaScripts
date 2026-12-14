@@ -1,5 +1,7 @@
 """Read-only SQLite library index and reviewed, recoverable metadata writes."""
 
+import fcntl
+import functools
 import base64
 import hashlib
 import json
@@ -36,10 +38,15 @@ def db():
 
     c = sqlite3.connect(home() / "library.sqlite", timeout=30, factory=Connection)
     c.row_factory = sqlite3.Row
-    c.executescript("""CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
+    c.executescript("""CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY,device INTEGER);
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
     CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY,root TEXT,stamp TEXT,tags TEXT,size INTEGER,duration REAL,art INTEGER,hash TEXT,error TEXT);
     CREATE TABLE IF NOT EXISTS transactions(id TEXT PRIMARY KEY,record TEXT);
-    CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,record TEXT);""")
+    CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,record TEXT);
+    CREATE INDEX IF NOT EXISTS tracks_root ON tracks(root);
+    CREATE INDEX IF NOT EXISTS tracks_hash ON tracks(hash);
+    CREATE INDEX IF NOT EXISTS tracks_album ON tracks(json_extract(tags,'$.album[0]'));
+    CREATE INDEX IF NOT EXISTS tracks_artist ON tracks(json_extract(tags,'$.artist[0]'));""")
     return c
 
 
@@ -119,6 +126,16 @@ def scan(root, report=lambda p: None):
     root = Path(root).expanduser().absolute()
     if not root.is_dir():
         return {"message": "Unavailable library " + str(root)}
+    with db() as c:
+        previous = c.execute(
+            "SELECT device FROM roots WHERE path=?", (str(root),)
+        ).fetchone()
+        device = root.stat().st_dev
+        if previous and previous["device"] != device:
+            return dict(
+                message="Library device changed or mount unavailable. Indexed entries retained. Remove the saved library identity to register a new device."
+            )
+        c.execute("INSERT OR IGNORE INTO roots VALUES (?,?)", (str(root), device))
     count = 0
     errors = []
     seen = set()
@@ -158,6 +175,8 @@ def scan(root, report=lambda p: None):
                         ),
                     )
                     count += 1
+                    if count % 25 == 0:
+                        report(0)
                 except Exception as e:
                     errors.append(str(p) + ": " + str(e))
         if not errors:
@@ -239,6 +258,15 @@ def plan(d):
     ):
         raise ValueError("Tags must be lists of text values")
     locked = settings().get("locks", [])
+    if d.get("extract"):
+        if len(d["paths"]) != 1:
+            raise ValueError(
+                "Filename extraction operates on one selected file at a time."
+            )
+        match = re.search(d["extract"], Path(d["paths"][0]).stem)
+        if not match:
+            raise ValueError("Filename did not match the expression.")
+        changes.update({k: [v] for k, v in match.groupdict().items() if v is not None})
     rows = []
     for path in d["paths"]:
         r = track(path)
@@ -255,6 +283,8 @@ def plan(d):
                 track=fields.get("tracknumber", "0").split("/")[0],
             )
             relative = d["template"].format_map(fields)
+            if d.get("regex"):
+                relative = re.sub(d["regex"], d.get("replacement", ""), relative)
             if Path(relative).is_absolute() or ".." in Path(relative).parts:
                 raise ValueError("Invalid relative template")
             dest = Path(r["root"]) / (relative + Path(path).suffix)
@@ -278,7 +308,15 @@ def plan(d):
     key = uuid.uuid4().hex
     with db() as c:
         c.execute("INSERT INTO plans VALUES (?,?)", (key, json.dumps(rows)))
-    return dict(id=key, rows=rows)
+    summary = []
+    for row in rows:
+        item = dict(row)
+        if item.get("art"):
+            item["art"] = {k: v for k, v in item["art"].items() if k != "data"} | {
+                "image_bytes": len(item["art"].get("data", "")) * 3 // 4
+            }
+        summary.append(item)
+    return dict(id=key, rows=summary)
 
 
 def save_tags(p, changes):
@@ -300,6 +338,17 @@ def save_tags(p, changes):
             music_tags.write(raw, mutagen.File(p, easy=True), {key: values}).save()
 
 
+def exclusive(fn):
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        with (home() / "write.lock").open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            return fn(*args, **kwargs)
+
+    return wrapped
+
+
+@exclusive
 def execute(key):
     with db() as c:
         row = c.execute("SELECT record FROM plans WHERE id=?", (key,)).fetchone()
@@ -348,10 +397,25 @@ def execute(key):
                 import music_art
 
                 music_art.edit(tmp, r["art"])
+                cover = r["art"].get("folder")
+                if cover:
+                    if cover not in ("folder.jpg", "cover.jpg"):
+                        raise ValueError("Invalid folder artwork name")
+                    target = dest.parent / cover
+                    if target.exists():
+                        raise ValueError(
+                            "Folder artwork already exists. Preserve it or choose another name."
+                        )
+                    r["sidecar"] = dict(
+                        path=str(target), data=music_art.pictures(tmp)[-1]["data"]
+                    )
             if audiohash(tmp) != r["hash"]:
                 raise ValueError("Audio packet integrity check failed")
             if stamp(p) != r["stamp"]:
                 raise ValueError("File changed during preparation")
+            record["after"] = filehash(tmp)
+            record["temporary"] = str(tmp)
+            journal()
             if dest != p:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with dest.open("xb") as out, tmp.open("rb") as inp:
@@ -365,6 +429,14 @@ def execute(key):
                 with tmp.open("rb") as f:
                     os.fsync(f.fileno())
                 os.replace(tmp, p)
+            if r.get("sidecar"):
+                side = r["sidecar"]
+                target = Path(side["path"])
+                with target.open("xb") as f:
+                    f.write(side["data"])
+                    f.flush()
+                    os.fsync(f.fileno())
+                record["sidecar"] = dict(path=str(target), hash=filehash(target))
             record.update(status="completed", after=filehash(dest))
             journal()
             done += 1
@@ -373,6 +445,7 @@ def execute(key):
     return dict(output="", message=f"Updated {done} files. Originals backed up.")
 
 
+@exclusive
 def undo(key):
     with db() as c:
         r = json.loads(
@@ -385,9 +458,16 @@ def undo(key):
     backup = Path(r["backup"])
     if r["status"] == "restored":
         raise ValueError("Already restored")
-    if dest.exists() and filehash(dest) != r.get("after", r["before"]):
+    if dest.exists() and filehash(dest) not in (r.get("after"), r["before"]):
         raise ValueError("External changes prevent automatic restoration")
     if dest != p and p.exists():
+        if filehash(p) == r["before"] and not dest.exists():
+            r["status"] = "restored"
+            with db() as c:
+                c.execute(
+                    "UPDATE transactions SET record=? WHERE id=?", (json.dumps(r), key)
+                )
+            return dict(message="Original is already intact.")
         raise ValueError("Original name is occupied")
     fd, tmp = tempfile.mkstemp(prefix=".media-tools-restore-", dir=p.parent)
     os.close(fd)
@@ -400,6 +480,13 @@ def undo(key):
             dest.unlink()
     finally:
         Path(tmp).unlink(missing_ok=True)
+    side = r.get("sidecar")
+    if (
+        side
+        and Path(side["path"]).exists()
+        and filehash(Path(side["path"])) == side["hash"]
+    ):
+        Path(side["path"]).unlink()
     r["status"] = "restored"
     with db() as c:
         c.execute("UPDATE transactions SET record=? WHERE id=?", (json.dumps(r), key))

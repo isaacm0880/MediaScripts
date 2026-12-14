@@ -6,6 +6,7 @@ import sys
 
 import audio
 import studio
+import music
 import images
 from server import apps, MEDIA, export
 
@@ -18,6 +19,9 @@ def process(tool, data, work):
     def progress(percent):
         emit(dict(percent=percent))
 
+    if tool=='music':
+        if data['action']=='scan':return dict(output='',**music.scan(data['path'],progress))
+        return music.execute(data['id'])
     if tool in ("image", "background"):
         out = images.render(tool, Path(data["path"]), data, work, progress)
         return dict(output=str(out))

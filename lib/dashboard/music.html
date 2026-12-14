@@ -1,0 +1,1169 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Music Manager</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101315;
+      color: #edf1f3;
+      font: 14px system-ui;
+      color-scheme: dark;
+    }
+    h1 {
+      font-size: 28px;
+    }
+    h2 {
+      font-size: 17px;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      background: #242b2e;
+      border: 1px solid #414b50;
+      border-radius: 7px;
+      color: inherit;
+      padding: 9px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #b2f581;
+    }
+    .primary {
+      background: #b2f581;
+      color: #18231b;
+    }
+    header,
+    footer {
+      padding: 14px 20px;
+      background: #191f22;
+      border-bottom: 1px solid #343d42;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .grow {
+      flex: 1;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 220px 1fr 310px;
+      gap: 14px;
+      padding: 14px;
+    }
+    aside,
+    section {
+      background: #191f22;
+      border: 1px solid #303b40;
+      border-radius: 12px;
+      padding: 14px;
+      min-width: 0;
+    }
+    label {
+      display: block;
+      margin: 10px 0;
+      color: #bac7cd;
+    }
+    input:not([type="checkbox"]),
+    textarea {
+      width: 100%;
+    }
+    small,
+    p {
+      color: #afbec5;
+    }
+    #table {
+      overflow: auto;
+      max-height: 65vh;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      white-space: nowrap;
+    }
+    td,
+    th {
+      padding: 10px;
+      border-bottom: 1px solid #303b40;
+      text-align: left;
+    }
+    th {
+      resize: horizontal;
+      overflow: auto;
+      min-width: 85px;
+    }
+    tr.selected {
+      background: #304635;
+    }
+    tr:hover {
+      background: #273137;
+    }
+    #editor {
+      max-height: 70vh;
+      overflow: auto;
+    }
+    #status {
+      white-space: pre-wrap;
+    }
+    dialog {
+      background: #192025;
+      color: inherit;
+      border: 1px solid #53616b;
+      border-radius: 14px;
+      width: min(900px, 95vw);
+    }
+    pre {
+      white-space: pre-wrap;
+      max-height: 55vh;
+      overflow: auto;
+    }
+    audio {
+      max-width: 100%;
+    }
+    footer {
+      position: sticky;
+      bottom: 0;
+    }
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    #grid button {
+      white-space: normal;
+      padding: 18px;
+    }
+    canvas {
+      width: 100%;
+      height: 65px;
+    }
+    details {
+      margin: 12px 0;
+    }
+    summary {
+      cursor: pointer;
+    }
+    @media (max-width: 1000px) {
+      main {
+        grid-template-columns: 180px 1fr;
+      }
+      #editPanel {
+        grid-column: 1/-1;
+      }
+    }
+    @media (max-width: 600px) {
+      main {
+        display: block;
+      }
+      aside,
+      section {
+        margin-bottom: 12px;
+      }
+    }
+  </style>
+  <header>
+    <div class="row">
+      <h1 class="grow">Music Manager</h1>
+      <button id="history">Restoration history</button
+      ><button id="settings">Library settings</button>
+    </div>
+    <p id="status" role="status">
+      Add a disposable or existing library folder to begin a read-only scan.
+    </p>
+  </header>
+  <main>
+    <aside>
+      <h2>Libraries</h2>
+      <div id="libraries"></div>
+      <button id="addLibrary">＋ Add folder</button>
+      <h2>Review</h2>
+      <select id="flag">
+        <option value="">All music</option>
+        <option value="tags">Missing tags</option>
+        <option value="art">Missing artwork</option>
+        <option value="duplicates">Potential duplicates</option>
+      </select>
+      <p id="stats"></p>
+      <details>
+        <summary>Browse</summary>
+        <select id="browse">
+          <option>artist</option>
+          <option>album</option>
+          <option>genre</option>
+          <option>date</option>
+          <option>path</option>
+        </select>
+        <div id="facets"></div>
+      </details>
+    </aside>
+    <section>
+      <div class="row">
+        <input
+          id="search"
+          class="grow"
+          placeholder="Search tags or paths"
+        /><select id="sort">
+          <option>path</option>
+          <option>artist</option>
+          <option>album</option>
+          <option>genre</option>
+          <option>date</option>
+          <option>size</option>
+          <option>duration</option></select
+        ><button id="direction">↑</button><button id="view">Albums</button>
+      </div>
+      <div class="row">
+        <button id="selectAll">Select page</button
+        ><button id="clear">Clear</button><button id="play">Play</button
+        ><button id="covers">Artwork</button
+        ><button id="refresh">Refresh</button
+        ><button id="identify">Find metadata</button
+        ><span id="selection"></span>
+      </div>
+      <details>
+        <summary>Visible columns</summary>
+        <div id="columns"></div>
+      </details>
+      <div id="table"></div>
+      <div id="grid" hidden></div>
+      <div class="row">
+        <button id="prev">Previous</button><span id="page"></span
+        ><button id="next">Next</button>
+      </div>
+    </section>
+    <section id="editPanel">
+      <details open>
+        <summary>Metadata editor</summary>
+        <p>
+          Blank mixed fields stay unchanged. Check a field to write it. Separate
+          multiple values with |.
+        </p>
+        <div id="editor"></div>
+        <label>Custom field<input id="custom" /></label
+        ><button id="addField">Add field</button>
+        <details>
+          <summary>Organisation</summary>
+          <label
+            >Template relative to library root<input
+              id="template"
+              placeholder="{album_artist}/{album} ({year})/{track} - {title}" /></label
+          ><label>Regex replacement pattern<input id="regex" /></label
+          ><label>Replacement<input id="replacement" /></label
+          ><label
+            >Filename to tags regex with named groups<input
+              id="extract"
+              placeholder="(?P&lt;artist&gt;.+) - (?P&lt;title&gt;.+)" /></label
+          ><button id="previewNames">Preview names and extracted tags</button>
+          <pre id="namePreview"></pre>
+          <button id="saveTemplate">Save template</button
+          ><select id="templates">
+            <option value="">Saved templates</option>
+          </select>
+        </details>
+        <div class="row">
+          <button id="review" class="primary">Review changes</button
+          ><button id="lrc">Import LRC</button
+          ><button id="exportLrc">Export LRC</button>
+        </div>
+        <input hidden type="file" id="lrcFile" accept=".lrc,.txt" />
+      </details>
+    </section>
+  </main>
+  <footer>
+    <div class="row">
+      <span class="grow" id="now">No track loaded</span
+      ><audio controls id="player"></audio
+      ><button id="studio">Open in Audio Studio</button>
+    </div>
+    <canvas id="wave"></canvas>
+    <p id="lyric"></p>
+  </footer>
+  <dialog id="dialog">
+    <h2 id="dialogTitle"></h2>
+    <div id="dialogBody"></div>
+    <div class="row">
+      <button id="confirm" class="primary" hidden>Confirm write</button
+      ><button id="close">Close</button>
+    </div>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let config = {},
+      rows = [],
+      selected = new Set(),
+      fields = [],
+      offset = 0,
+      desc = false,
+      grid = false,
+      plan = null,
+      token = null,
+      current = null,
+      draft = {};
+    const call = (action, data = {}) =>
+      parent.request("music", { action, ...data });
+    const say = (s) => ($("status").textContent = s);
+    function el(tag, text, cls) {
+      let e = document.createElement(tag);
+      if (text !== undefined) e.textContent = text;
+      if (cls) e.className = cls;
+      return e;
+    }
+    function button(text, fn) {
+      let b = el("button", text);
+      b.onclick = () => work(fn);
+      return b;
+    }
+    async function work(fn) {
+      try {
+        await fn();
+      } catch (e) {
+        say(e.message);
+      }
+    }
+    function modal(title, node) {
+      $("dialogTitle").textContent = title;
+      $("dialogBody").replaceChildren(node);
+      $("confirm").hidden = true;
+      $("dialog").showModal();
+    }
+    $("close").onclick = () => $("dialog").close();
+    async function saveConfig() {
+      config = await call("settings", { values: config });
+    }
+    function chosen() {
+      if (!selected.size) throw Error("Select one or more tracks");
+      return [...selected];
+    }
+    let viewVersion = 0;
+    async function load() {
+      const version = ++viewVersion;
+      const r = await call("list", {
+        search: $("search").value,
+        flag: $("flag").value,
+        sort: $("sort").value,
+        desc,
+        offset,
+      });
+      rows = r.rows;
+      fields = r.fields;
+      $("stats").textContent =
+        r.stats.files +
+        " files · " +
+        (r.stats.bytes / 2 ** 30).toFixed(2) +
+        " GiB · " +
+        (r.stats.seconds / 3600).toFixed(1) +
+        " hours";
+      $("page").textContent =
+        offset + 1 + "–" + Math.min(offset + 200, r.total) + " of " + r.total;
+      const columns = config.columns || [
+        "title",
+        "artist",
+        "album",
+        "date",
+        "path",
+      ];
+      $("columns").replaceChildren();
+      for (const k of [
+        "title",
+        "artist",
+        "album",
+        "genre",
+        "date",
+        "tracknumber",
+        "duration",
+        "size",
+        "path",
+      ]) {
+        let l = el("label"),
+          c = el("input");
+        c.type = "checkbox";
+        c.checked = columns.includes(k);
+        c.onchange = () =>
+          work(async () => {
+            config.columns = c.checked
+              ? [...columns, k]
+              : columns.filter((x) => x !== k);
+            await saveConfig();
+            await load();
+          });
+        l.append(c, k);
+        $("columns").append(l);
+      }
+      const table = el("table"),
+        head = el("tr");
+      head.append(el("th", "Select"));
+      for (const k of columns) {
+        const th = el("th", k);
+        th.style.width = (config.widths?.[k] || 120) + "px";
+        th.onpointerup = () => {
+          config.widths = { ...config.widths, [k]: th.offsetWidth };
+          saveConfig();
+        };
+        head.append(th);
+      }
+      table.append(head);
+      for (const r of rows) {
+        const tr = el("tr");
+        tr.classList.toggle("selected", selected.has(r.path));
+        const c = el("input");
+        c.type = "checkbox";
+        c.checked = selected.has(r.path);
+        c.onchange = () => {
+          if (c.checked) selected.add(r.path);
+          else selected.delete(r.path);
+          editor();
+          tr.classList.toggle("selected", c.checked);
+        };
+        const td = el("td");
+        td.append(c);
+        tr.append(td);
+        for (const k of columns)
+          tr.append(
+            el(
+              "td",
+              k === "path" ? r.path : r[k] ?? (r.tags[k] || []).join(" | "),
+            ),
+          );
+        tr.ondblclick = () => play(r);
+        table.append(tr);
+      }
+      $("table").replaceChildren(table);
+      $("grid").replaceChildren();
+      const albums = new Map();
+      for (const r of rows) {
+        const key =
+          (r.tags.albumartist || r.tags.artist || []).join(" / ") +
+          " · " +
+          (r.tags.album || ["Unknown album"]).join(" / ");
+        if (!albums.has(key)) albums.set(key, []);
+        albums.get(key).push(r);
+      }
+      for (const [name, tracks] of albums)
+        $("grid").append(
+          button("♫ " + name + " · " + tracks.length, async () => {
+            selected = new Set(tracks.map((t) => t.path));
+            editor();
+            await load();
+          }),
+        );
+      if (grid) {
+        let index = 0;
+        for (const tracks of albums.values()) {
+          const card = $("grid").children[index++];
+          if (index > 30) break;
+          call("covers", { path: tracks[0].path })
+            .then((r) => {
+              if (version !== viewVersion || !r.images.length) return;
+              const img = el("img");
+              img.src = r.images[0].src;
+              img.style.width = "100%";
+              img.loading = "lazy";
+              card.prepend(img);
+            })
+            .catch(() => {});
+        }
+      }
+      $("facets").replaceChildren();
+      for (const value of new Set(
+        rows.map((r) =>
+          $("browse").value === "path"
+            ? r.path.split("/").slice(0, -1).join("/")
+            : (r.tags[$("browse").value] || ["Unknown"]).join(" | "),
+        ),
+      ))
+        $("facets").append(
+          button(value, async () => {
+            $("search").value = value;
+            offset = 0;
+            await load();
+          }),
+        );
+      editor();
+    }
+    function editor() {
+      stagedArt = null;
+      $("selection").textContent = selected.size + " selected";
+      $("editor").replaceChildren();
+      draft = {};
+      const tracks = rows.filter((r) => selected.has(r.path));
+      for (const key of new Set([
+        ...fields,
+        ...tracks.flatMap((r) => Object.keys(r.tags)),
+      ]))
+        field(key, tracks);
+    }
+    function field(key, tracks = rows.filter((r) => selected.has(r.path))) {
+      let label = el("label"),
+        row = el("div", undefined, "row"),
+        apply = el("input"),
+        lock = el("input"),
+        input = el(
+          key === "lyrics" || key === "comment" ? "textarea" : "input",
+        );
+      apply.type = lock.type = "checkbox";
+      lock.checked = (config.locks || []).includes(key);
+      apply.disabled = lock.checked;
+      const values = tracks.map((r) => (r.tags[key] || []).join(" | "));
+      input.value =
+        values.length && new Set(values).size === 1 ? values[0] : "";
+      input.placeholder =
+        new Set(values).size > 1 ? "Mixed values — unchanged" : "";
+      input.oninput = () => {
+        apply.checked = true;
+        draft[key] = input.value;
+      };
+      apply.onchange = () => {
+        if (apply.checked) draft[key] = input.value;
+        else delete draft[key];
+      };
+      lock.title = "Lock field";
+      lock.onchange = () =>
+        work(async () => {
+          config.locks = lock.checked
+            ? [...(config.locks || []), key]
+            : (config.locks || []).filter((k) => k !== key);
+          apply.disabled = lock.checked;
+          apply.checked = false;
+          delete draft[key];
+          await saveConfig();
+        });
+      row.append(apply, el("span", key, "grow"), lock, el("small", "Lock"));
+      label.append(row, input);
+      $("editor").append(label);
+    }
+    $("addField").onclick = () => {
+      const key = $("custom").value.trim();
+      if (key) field(key);
+    };
+    async function libraries() {
+      config = await call("settings");
+      $("libraries").replaceChildren();
+      for (const path of config.roots || []) {
+        const p = el("p", path);
+        $("libraries").append(
+          p,
+          button("Scan", async () => {
+            await call("scan", { path });
+            say("Scan queued. Open Queue to follow progress.");
+          }),
+          button("Browse", async () => {
+            $("search").value = path;
+            await load();
+          }),
+        );
+      }
+      $("templates").replaceChildren(new Option("Saved templates", ""));
+      for (const t of config.templates || [])
+        $("templates").add(new Option(t, t));
+    }
+    $("addLibrary").onclick = () =>
+      work(async () => {
+        let path = (await call("pick")).path;
+        if (path) {
+          config.roots = [...new Set([...(config.roots || []), path])];
+          await saveConfig();
+          await libraries();
+        }
+      });
+    $("review").onclick = () =>
+      work(async () => {
+        const changes = Object.fromEntries(
+          Object.entries(draft).map(([k, v]) => [
+            k,
+            v ? v.split("|").map((x) => x.trim()) : [],
+          ]),
+        );
+        plan = await call("plan", {
+          paths: chosen(),
+          changes,
+          art: stagedArt,
+          template: $("template").value,
+          regex: $("regex").value,
+          replacement: $("replacement").value,
+          extract: $("extract").value,
+        });
+        modal(
+          "Review every file before writing",
+          el("pre", JSON.stringify(plan.rows, null, 2)),
+        );
+        $("confirm").hidden = false;
+      });
+    $("confirm").onclick = () =>
+      work(async () => {
+        await call("write", { id: plan.id, confirm: true });
+        $("dialog").close();
+        say(
+          "Write queued. Originals will be backed up. Check Queue for results, then rescan.",
+        );
+      });
+    $("history").onclick = () =>
+      work(async () => {
+        const body = el("div");
+        for (const r of (await call("history")).rows) {
+          body.append(
+            el(
+              "p",
+              new Date(r.time * 1000).toLocaleString() +
+                " · " +
+                r.status +
+                " · " +
+                r.path,
+            ),
+            button("Restore original", async () => {
+              if (confirm("Restore this backup?")) {
+                say((await call("undo", { id: r.id })).message);
+                $("dialog").close();
+              }
+            }),
+          );
+        }
+        modal("Persistent restoration history", body);
+      });
+    $("settings").onclick = () => {
+      let node = el("div");
+      for (const key of [
+        "roots",
+        "locks",
+        "backup",
+        "countries",
+        "resolution",
+        "scanMinutes",
+      ]) {
+        const label = el("label", key),
+          input = el("textarea");
+        input.value = Array.isArray(config[key])
+          ? config[key].join("\n")
+          : config[key] || "";
+        input.onchange = () =>
+          (config[key] = ["backup", "resolution", "scanMinutes"].includes(key)
+            ? input.value
+            : input.value.split("\n").filter(Boolean));
+        label.append(input);
+        node.append(label);
+      }
+      node.append(
+        button("Save", async () => {
+          await saveConfig();
+          await libraries();
+          $("dialog").close();
+        }),
+      );
+      modal("Library settings", node);
+    };
+    $("saveTemplate").onclick = () =>
+      work(async () => {
+        config.templates = [
+          ...new Set([...(config.templates || []), $("template").value]),
+        ];
+        await saveConfig();
+        await libraries();
+      });
+    $("templates").onchange = () =>
+      ($("template").value = $("templates").value);
+    for (const id of ["search", "flag", "sort", "browse"])
+      $(id).onchange = () =>
+        work(async () => {
+          offset = 0;
+          config.sort = $("sort").value;
+          await saveConfig();
+          await load();
+        });
+    $("direction").onclick = () =>
+      work(async () => {
+        desc = !desc;
+        await load();
+      });
+    $("view").onclick = () => {
+      grid = !grid;
+      $("grid").hidden = !grid;
+      $("table").hidden = grid;
+      $("view").textContent = grid ? "Table" : "Albums";
+      work(load);
+    };
+    $("selectAll").onclick = () => {
+      for (const r of rows) selected.add(r.path);
+      editor();
+      load();
+    };
+    $("clear").onclick = () => {
+      selected.clear();
+      editor();
+      load();
+    };
+    $("prev").onclick = () =>
+      work(async () => {
+        offset = Math.max(0, offset - 200);
+        await load();
+      });
+    $("next").onclick = () =>
+      work(async () => {
+        offset += 200;
+        await load();
+      });
+    async function play(r) {
+      current = r;
+      const old = token;
+      const p = await call("preview", { path: r.path });
+      token = p.token;
+      $("player").src = "/studio/" + token;
+      $("now").textContent = (r.tags.title || [r.path]).join(" / ");
+      const canvas = $("wave");
+      canvas.width = 900;
+      canvas.height = 65;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#91dcae";
+      for (let x = 0; x < 900; x++) {
+        const h =
+          ((p.peaks[Math.floor((x * p.peaks.length) / 900)] || 0) / 32768) * 32;
+        ctx.fillRect(x, 32 - h, 1, 2 * h);
+      }
+      if (old) parent.request("studio", { action: "release", token: old });
+      await $("player").play();
+    }
+    $("play").onclick = () =>
+      work(async () => play(rows.find((r) => r.path === chosen()[0])));
+    $("studio").onclick = () => {
+      if (current) parent.sendTo("studio", current.path);
+    };
+    $("player").ontimeupdate = () => {
+      const text = current?.tags.lyrics?.join("\n") || "";
+      let line = "";
+      for (const l of text.split("\n")) {
+        const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
+        if (m && +m[1] * 60 + +m[2] <= $("player").currentTime) line = m[3];
+      }
+      $("lyric").textContent = line;
+    };
+    $("wave").onclick = (e) => {
+      if (isFinite($("player").duration))
+        $("player").currentTime =
+          (e.offsetX / $("wave").clientWidth) * $("player").duration;
+    };
+    $("lrc").onclick = () => $("lrcFile").click();
+    $("lrcFile").onchange = async () => {
+      const f = $("lrcFile").files[0];
+      if (f) {
+        draft.lyrics = await f.text();
+        say("Lyrics staged. Review changes to save.");
+      }
+    };
+    $("exportLrc").onclick = () => {
+      const text = draft.lyrics ?? current?.tags.lyrics?.join("\n") ?? "";
+      const a = el("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+      a.download = "lyrics.lrc";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+    window.pauseStudio = () => $("player").pause();
+    document.onkeydown = (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        $("player").paused ? $("player").play() : $("player").pause();
+      }
+      if (e.ctrlKey && e.key === "a") {
+        e.preventDefault();
+        $("selectAll").click();
+      }
+    };
+    $("identify").onclick = () =>
+      work(async () => {
+        const paths = chosen(),
+          first = rows.find((r) => r.path === paths[0]),
+          body = el("div"),
+          query = el("input");
+        query.value = [
+          ...(first.tags.artist || []),
+          ...(first.tags.album || first.tags.title || []),
+        ].join(" ");
+        const results = el("div"),
+          kind = el("select");
+        kind.add(new Option("Album releases", "release"));
+        kind.add(new Option("Individual recordings", "recording"));
+        body.append(
+          el(
+            "p",
+            "Optional online lookup sends your search text to MusicBrainz. Fingerprinting sends a derived audio fingerprint and duration to AcoustID. Lyrics search sends text to LRCLIB.",
+          ),
+          query,
+          kind,
+          button("Search MusicBrainz", async () => {
+            const r = await call("search", {
+              query: query.value,
+              kind: kind.value,
+            });
+            results.replaceChildren();
+            for (const candidate of (r.releases || r.recordings || []).sort(
+              (a, b) =>
+                (config.countries || []).includes(b.country) -
+                (config.countries || []).includes(a.country),
+            )) {
+              const item = el("section");
+              item.append(
+                el("h2", candidate.title),
+                el(
+                  "p",
+                  "Search relevance " +
+                    candidate.score +
+                    "/100 · " +
+                    (candidate.date || "") +
+                    " · " +
+                    (candidate.country || "") +
+                    " · " +
+                    candidate.id,
+                ),
+                el(
+                  "p",
+                  "Score is provider search relevance, not verified identification.",
+                ),
+                button("Compare", async () => {
+                  const release =
+                    kind.value === "release"
+                      ? await call("release", { id: candidate.id })
+                      : candidate;
+                  const tracks = (release.media || []).flatMap((m) =>
+                    (m.tracks || []).map((t) => ({
+                      ...t,
+                      disc: m.position,
+                      total: m["track-count"],
+                    })),
+                  );
+                  const panel = el("div");
+                  panel.append(
+                    el("h2", release.title),
+                    el(
+                      "p",
+                      "Album matching uses selected-file order and release track order. Review each assignment.",
+                    ),
+                  );
+                  for (let index = 0; index < paths.length; index++) {
+                    const path = paths[index],
+                      old = rows.find((r) => r.path === path),
+                      track = tracks[index],
+                      recording = track?.recording || release;
+                    const artist = (
+                      recording["artist-credit"] ||
+                      release["artist-credit"] ||
+                      []
+                    )
+                      .filter((a) => a.artist)
+                      .map((a) => a.name || a.artist.name);
+                    const proposed = {
+                      title: [track?.title || recording.title],
+                      artist,
+                      albumartist: (release["artist-credit"] || [])
+                        .filter((a) => a.artist)
+                        .map((a) => a.name || a.artist.name),
+                      musicbrainz_trackid: [recording.id],
+                    };
+                    if (tracks.length)
+                      Object.assign(proposed, {
+                        album: [release.title],
+                        date: [release.date || ""],
+                        tracknumber: [
+                          String(track?.position || index + 1) +
+                            "/" +
+                            (track?.total || tracks.length),
+                        ],
+                        discnumber: [String(track?.disc || 1)],
+                        musicbrainz_albumid: [release.id],
+                      });
+                    const changes = {},
+                      table = el("table");
+                    panel.append(el("h2", path));
+                    for (const [key, value] of Object.entries(proposed)) {
+                      const tr = el("tr"),
+                        check = el("input"),
+                        input = el("input");
+                      check.type = "checkbox";
+                      check.disabled = (config.locks || []).includes(key);
+                      input.value = value.join(" | ");
+                      check.onchange = () => {
+                        if (check.checked)
+                          changes[key] = input.value
+                            .split("|")
+                            .map((s) => s.trim());
+                        else delete changes[key];
+                      };
+                      input.onchange = () => {
+                        if (check.checked) check.onchange();
+                      };
+                      const td = el("td");
+                      td.append(check);
+                      const val = el("td");
+                      val.append(input);
+                      tr.append(
+                        td,
+                        el("td", key),
+                        el("td", (old?.tags[key] || []).join(" | ")),
+                        val,
+                      );
+                      if (
+                        JSON.stringify(old?.tags[key]) !== JSON.stringify(value)
+                      )
+                        tr.style.background = "#423c28";
+                      table.append(tr);
+                    }
+                    panel.append(
+                      table,
+                      button(
+                        "Review accepted fields for this file",
+                        async () => {
+                          plan = await call("plan", { paths: [path], changes });
+                          modal(
+                            "Review accepted fields",
+                            el("pre", JSON.stringify(plan.rows, null, 2)),
+                          );
+                          $("confirm").hidden = false;
+                        },
+                      ),
+                    );
+                  }
+                  results.replaceChildren(panel);
+                }),
+                button("Available artwork", async () => {
+                  const art = await call("artwork", { id: candidate.id });
+                  results.replaceChildren();
+                  for (const pic of art.images) {
+                    const card = el("section"),
+                      url =
+                        pic.thumbnails?.[config.resolution || "500"] ||
+                        pic.image;
+                    const image = el("img");
+                    image.style.maxWidth = "220px";
+                    card.append(
+                      el("h2", pic.types.join(" / ")),
+                      el("p", "Size and dimensions shown after download"),
+                      button("Download and preview", async () => {
+                        const data = await call("download_art", {
+                          url: url.replace("http:", "https:"),
+                        });
+                        image.src = "data:image/jpeg;base64," + data.data;
+                        image.onload = () =>
+                          card.append(
+                            el(
+                              "p",
+                              image.naturalWidth +
+                                " × " +
+                                image.naturalHeight +
+                                " · " +
+                                Math.round((data.data.length * 0.75) / 1024) +
+                                " KiB",
+                            ),
+                          );
+                        card.append(
+                          image,
+                          button("Stage for selected files", async () => {
+                            stagedArt = {
+                              data: data.data,
+                              replace: true,
+                              type: pic.back ? 4 : pic.front ? 3 : 0,
+                            };
+                            $("dialog").close();
+                            say(
+                              "Artwork replacement staged. Review changes to apply.",
+                            );
+                          }),
+                        );
+                      }),
+                    );
+                    results.append(card);
+                  }
+                }),
+              );
+              results.append(item);
+            }
+          }),
+          button("Fingerprint selected track", async () => {
+            results.replaceChildren(
+              el(
+                "pre",
+                JSON.stringify(
+                  await call("fingerprint", { path: paths[0] }),
+                  null,
+                  2,
+                ),
+              ),
+            );
+          }),
+          button("Find lyrics", async () => {
+            const r = await call("lyrics", { query: query.value });
+            results.replaceChildren();
+            for (const lyric of r) {
+              results.append(
+                el("h2", lyric.trackName + " · " + lyric.artistName),
+                el("pre", lyric.syncedLyrics || lyric.plainLyrics),
+                button("Stage these lyrics", async () => {
+                  draft.lyrics = lyric.syncedLyrics || lyric.plainLyrics;
+                  $("dialog").close();
+                  say("Lyrics staged. Review changes to save.");
+                }),
+              );
+            }
+          }),
+          results,
+        );
+        modal("Match and compare metadata", body);
+      });
+    $("previewNames").onclick = () =>
+      work(async () => {
+        const r = await call("plan", {
+          paths: chosen(),
+          changes: {},
+          template: $("template").value,
+          regex: $("regex").value,
+          replacement: $("replacement").value,
+          extract: $("extract").value,
+        });
+        $("namePreview").textContent = r.rows
+          .map((x) => x.path + " → " + x.dest + " " + JSON.stringify(x.changes))
+          .join("\n");
+      });
+    let nameTimer;
+    for (const id of ["template", "regex", "replacement", "extract"])
+      $(id).oninput = () => {
+        clearTimeout(nameTimer);
+        if (selected.size)
+          nameTimer = setTimeout(() => $("previewNames").click(), 500);
+      };
+    let stagedArt = null;
+    $("refresh").onclick = () => work(load);
+    $("covers").onclick = () =>
+      work(async () => {
+        const path = chosen()[0],
+          body = el("div"),
+          images = (await call("covers", { path })).images;
+        for (const pic of images) {
+          const img = el("img");
+          img.src = pic.src;
+          img.style.width = "160px";
+          const a = el("a", "Extract artwork");
+          a.href = pic.src;
+          a.download = "cover.jpg";
+          body.append(
+            img,
+            el(
+              "p",
+              pic.dimensions +
+                " · " +
+                pic.mime +
+                " · " +
+                pic.bytes +
+                " bytes · type " +
+                pic.type,
+            ),
+            a,
+          );
+        }
+        const input = el("input");
+        input.type = "file";
+        input.accept = "image/*";
+        const width = el("input");
+        width.type = "number";
+        width.value = "2000";
+        const quality = el("input");
+        quality.type = "number";
+        quality.value = "90";
+        const type = el("select");
+        for (const [v, n] of [
+          [3, "Front"],
+          [4, "Back"],
+          [6, "Disc"],
+          [0, "Other"],
+        ])
+          type.add(new Option(n, v));
+        const folder = el("select");
+        folder.add(new Option("No folder image", ""));
+        folder.add(new Option("Create folder.jpg", "folder.jpg"));
+        folder.add(new Option("Create cover.jpg", "cover.jpg"));
+        const replace = el("input");
+        replace.type = "checkbox";
+        const label = el("label", "Replace existing artwork");
+        label.prepend(replace);
+        const preview = el("img");
+        preview.style.maxWidth = "250px";
+        function chosenFile(f) {
+          if (f.size > 20 * 1024 * 1024)
+            throw Error("Maximum artwork size 20 MiB");
+          const reader = new FileReader();
+          reader.onload = () => {
+            stagedArt = {
+              data: reader.result.split(",")[1],
+              width: width.value,
+              quality: quality.value,
+              type: +type.value,
+              folder: folder.value,
+              replace: replace.checked,
+            };
+            preview.src = reader.result;
+          };
+          reader.readAsDataURL(f);
+        }
+        input.onchange = () => chosenFile(input.files[0]);
+        body.ondragover = (e) => e.preventDefault();
+        body.ondrop = (e) => {
+          e.preventDefault();
+          work(() => chosenFile(e.dataTransfer.files[0]));
+        };
+        body.append(
+          el(
+            "p",
+            "Drop a local image or browse. Existing artwork stays unless Replace is checked. M4A supports front covers without picture type distinctions.",
+          ),
+          input,
+          preview,
+          el("label", "Maximum pixels"),
+          width,
+          el("label", "JPEG quality"),
+          quality,
+          type,
+          folder,
+          label,
+          button("Stage artwork for selection", async () => {
+            if (!stagedArt) throw Error("Choose an image");
+            Object.assign(stagedArt, {
+              width: width.value,
+              quality: quality.value,
+              type: +type.value,
+              folder: folder.value,
+              replace: replace.checked,
+            });
+            $("dialog").close();
+            say("Artwork staged. Review changes to apply to the selection.");
+          }),
+          button("Stage removal of all artwork", async () => {
+            stagedArt = { remove: true, replace: true };
+            $("dialog").close();
+            say("Removal staged. Review changes before writing.");
+          }),
+        );
+        modal("Artwork", body);
+      });
+    window.acceptFile = (path) =>
+      work(async () => {
+        await call("scan", { path: path.split("/").slice(0, -1).join("/") });
+        $("search").value = path;
+        await load();
+      });
+    work(async () => {
+      await libraries();
+      $("sort").value = config.sort || "path";
+      await load();
+    });
+  </script>
+</html>
