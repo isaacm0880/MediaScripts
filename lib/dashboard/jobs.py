@@ -18,6 +18,22 @@ import uuid
 
 def publish(source, folder):
     """Link only finished files into view, without a check-then-replace race."""
+    if source.is_dir() and not source.is_symlink():
+        # Workspaces are created inside the destination filesystem. Linux
+        # renameat2 publishes a whole finished folder without replacing any name.
+        import ctypes, errno
+        libc=ctypes.CDLL(None,use_errno=True)
+        if not hasattr(libc,"renameat2"):
+            raise ValueError("Atomic no-overwrite directory publication requires renameat2")
+        for i in range(10000):
+            name=source.name if not i else f"{source.name} ({i})"
+            target=folder/name
+            if libc.renameat2(-100,os.fsencode(source),-100,os.fsencode(target),1)==0:
+                return str(target)
+            error=ctypes.get_errno()
+            if error==errno.EEXIST:continue
+            raise OSError(error,os.strerror(error))
+        raise ValueError("No free output folder name")
     if source.is_symlink() or not source.is_file() or not source.stat().st_size:
         raise ValueError("The encoder produced no output.")
     for i in range(10000):

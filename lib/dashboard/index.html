@@ -90,6 +90,7 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <script>
 const $=id=>document.getElementById(id);
 const tools={
+ scenepack:['Scenepack Studio','Review scenes, arrange characters and export confirmed clips.','M3 4h18v16H3zM8 4v16M16 4v16'],
  music:['Music Manager','Browse libraries, review tags and organise music.','M4 4h16v16H4zM8 14V8l8-1v7'],
  studio:['Audio Studio','Edit waveforms, audition effects and review silence.','M2 10v4M6 6v12M10 2v20M14 7v10M18 4v16M22 10v4'],
  image:['Image converter','Resize and compress a still image to a format or file size.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5'],
@@ -105,7 +106,7 @@ const tools={
  presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['scenepack','crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -269,7 +270,7 @@ function route(){
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
- for(const child of $('video').children){child.hidden=true;if((child.id==='frame-studio'&&id!=='studio')||(child.id==='frame-music'&&id!=='music'))child.contentWindow.pauseStudio?.()}
+ for(const child of $('video').children){child.hidden=true;if((child.id==='frame-scenepack'&&id!=='scenepack')||(child.id==='frame-studio'&&id!=='studio')||(child.id==='frame-music'&&id!=='music'))child.contentWindow.pauseStudio?.()}
  $('queue').hidden=id!=='queue';
  if(id==='queue')queueAction();
  else if(id==='music'||id==='studio'||groups[0][2].includes(id)){

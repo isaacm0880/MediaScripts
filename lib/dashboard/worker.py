@@ -19,6 +19,9 @@ def process(tool, data, work):
     def progress(percent):
         emit(dict(percent=percent))
 
+    if tool=='scenepack':
+        import scenepack
+        return scenepack.process(data,work,progress)
     if tool=='music':
         if data['action']=='recover':
             import music_recovery

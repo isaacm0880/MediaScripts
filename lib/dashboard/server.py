@@ -25,12 +25,13 @@ import studio
 import music
 import music_providers
 import images
+import scenepack
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
-TOOLS = ('music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
+TOOLS = ('scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -255,6 +256,9 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.tool=="scenepack" and self.command=="GET":
+            if endpoint: return scenepack.serve(self,endpoint)
+            return apps['convert'].Handler.send(self,(HERE/'scenepack.html').read_bytes())
         if self.tool=="music" and self.command=="GET":
             if endpoint in ('enrich.js','manage.js'):
                 self.send_response(200)
@@ -287,7 +291,18 @@ class Dashboard(BaseHTTPRequestHandler):
                     setattr(app, attr, None)
                 elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= (30000000 if self.tool=='music' else 1048576):
                     data = json.loads(self.rfile.read(size))
-                    if self.tool == 'music':
+                    if self.tool == 'scenepack':
+                        if data['action'] in ('prepare','detect','characters','models','export'):
+                            if data['action']=='export':
+                                if data.get('confirm') is not True:raise ValueError('Review and confirm export first')
+                                scenepack.api(dict(data,action='export_review'))
+                                folder=destination('scenepack',Path(scenepack.load(data['id'])['meta']['path']),'',False,data.get('choose'))
+                                if folder is None:raise ValueError('Choose an output directory')
+                            else:folder=scenepack.home()
+                            result=jobs().submit('scenepack',data,folder)
+                        elif data['action']=='pick':result=dict(path=apps['convert'].dialog('--getopenfilename',Path.home()))
+                        else:result=scenepack.api(data)
+                    elif self.tool == 'music':
                         action=data['action']
                         if action in ('scan','enrichment_scan'):
                             result=jobs().submit('music',data,music.home())

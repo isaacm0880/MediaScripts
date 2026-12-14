@@ -1,0 +1,1040 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Scenepack Studio</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 15px system-ui;
+      background: #11171b;
+      color: #e5edf0;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 18px;
+      max-width: 1600px;
+      margin-inline: auto;
+    }
+    h1 {
+      font-size: 28px;
+    }
+    h2 {
+      font-size: 19px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: #232e34;
+      border: 1px solid #4b5b62;
+      border-radius: 7px;
+      padding: 8px;
+      max-width: 100%;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #b2f581;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+    label {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    input[type="number"] {
+      width: 100px;
+    }
+    input[type="checkbox"] {
+      accent-color: #b2f581;
+    }
+    .row {
+      display: flex;
+      gap: 9px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin: 12px 0;
+    }
+    .grow {
+      flex: 1;
+      min-width: 150px;
+    }
+    section,
+    details {
+      border: 1px solid #35444c;
+      padding: 14px;
+      border-radius: 12px;
+      margin: 12px 0;
+    }
+    #status {
+      color: #b2f581;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #monitor {
+      position: relative;
+      background: #050707;
+      max-width: 100%;
+      height: min(52vh, 520px);
+    }
+    video,
+    #still {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    #still {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    #timelineViewport {
+      overflow: auto;
+      border: 1px solid #4b5b62;
+      border-radius: 6px;
+    }
+    #timeline {
+      position: relative;
+      height: 180px;
+      min-width: 100%;
+      touch-action: none;
+      background: #18232a;
+    }
+    #wave {
+      position: absolute;
+      top: 90px;
+      height: 65px;
+      width: 100%;
+    }
+    #thumbs {
+      height: 80px;
+      overflow: hidden;
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    #thumbs img {
+      position: absolute;
+      height: 75px;
+      max-width: 150px;
+      object-fit: cover;
+    }
+    #marks {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .cut {
+      position: absolute;
+      top: 0;
+      height: 150px;
+      width: 10px;
+      padding: 0;
+      border-radius: 0;
+      background: #efba4b88;
+      pointer-events: auto;
+      border: 1px solid #efba4b;
+      touch-action: none;
+    }
+    .cut.accepted {
+      background: #b2f58188;
+      border-color: #b2f581;
+    }
+    .cut.rejected {
+      background: #a36f7888;
+      border-color: #a36f78;
+      height: 40px;
+    }
+    #head {
+      position: absolute;
+      top: 0;
+      height: 165px;
+      width: 2px;
+      background: white;
+      pointer-events: none;
+    }
+    #region {
+      position: absolute;
+      top: 0;
+      height: 165px;
+      background: #66b5ff33;
+      pointer-events: none;
+    }
+    #seek {
+      width: 100%;
+      padding: 0;
+    }
+    #cuts,
+    #clips,
+    #characters {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      border: 1px solid #35444c;
+      border-radius: 8px;
+      padding: 12px;
+      overflow-wrap: anywhere;
+    }
+    .pair {
+      display: flex;
+      gap: 5px;
+    }
+    .pair img {
+      width: 49%;
+      height: 90px;
+      object-fit: contain;
+    }
+    .muted {
+      color: #a0b2bd;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    dialog {
+      background: #18232a;
+      color: inherit;
+      max-width: 94vw;
+      max-height: 90vh;
+      border: 1px solid #6e858f;
+      border-radius: 12px;
+    }
+    a {
+      color: #b2f581;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 600px) {
+      body {
+        padding: 10px;
+      }
+      #monitor {
+        height: 260px;
+      }
+      .row > * {
+        max-width: 100%;
+      }
+      #path {
+        width: 100%;
+      }
+      h1 {
+        font-size: 23px;
+      }
+    }
+  </style>
+  <header>
+    <h1>Scenepack Studio</h1>
+    <p class="muted">
+      Local, non-destructive scene projects. Detected cuts are suggestions;
+      exports always require review.
+    </p>
+  </header>
+  <div class="row">
+    <input
+      id="path"
+      class="grow"
+      aria-label="Video path"
+      placeholder="Full video path"
+    /><button id="pick">Browse</button><button id="load">Create project</button>
+  </div>
+  <div class="row">
+    <label
+      >Saved projects
+      <select id="projects"></select></label
+    ><button id="open">Open project</button
+    ><button id="prepare">Prepare proxy & frame index</button
+    ><label
+      >Preview audio track
+      <input id="previewAudio" type="number" min="0" value="0"
+    /></label>
+  </div>
+  <p id="status" role="status">Choose disposable footage to begin.</p>
+  <main id="editor" hidden>
+    <div id="monitor">
+      <video id="player" controls playsinline></video
+      ><img id="still" alt="Exact source frame" hidden />
+    </div>
+    <div class="row">
+      <button id="previous">← Frame</button
+      ><button id="play">Play / pause</button><button id="next">Frame →</button
+      ><output id="position"></output
+      ><label>Frame <input id="frame" type="number" min="0" value="0" /></label
+      ><button id="go">Seek frame</button><button id="undo">Undo</button
+      ><button id="redo">Redo</button><button id="shortcuts">Shortcuts</button>
+    </div>
+    <div class="row">
+      <label
+        >Timeline zoom
+        <input id="zoom" type="range" min="1" max="40" value="1" /></label
+      ><label
+        ><input id="dragRegion" type="checkbox" />Drag to select region</label
+      ><button id="regionStart">Region in (I)</button
+      ><button id="regionEnd">Region out (O)</button
+      ><button id="loopRegion">Loop region</button
+      ><button id="saveRegion">Save region</button
+      ><output id="regionLabel"></output>
+    </div>
+    <div id="timelineViewport">
+      <div id="timeline">
+        <div id="thumbs"></div>
+        <canvas id="wave"></canvas>
+        <div id="region"></div>
+        <div id="marks"></div>
+        <div id="head"></div>
+      </div>
+    </div>
+    <input
+      id="seek"
+      type="range"
+      aria-label="Playhead frame"
+      min="0"
+      value="0"
+    />
+    <section>
+      <h2>Boundaries</h2>
+      <div class="row">
+        <button id="addCut">Add cut at playhead (K)</button
+        ><label
+          >Detector
+          <select id="detector">
+            <option value="ffmpeg">FFmpeg cut / fade-to-black</option>
+            <option value="pyscenedetect">
+              Optional PySceneDetect content / fade
+            </option>
+          </select></label
+        ><label
+          >Threshold
+          <input
+            id="threshold"
+            type="number"
+            min=".1"
+            max="100"
+            value="10" /></label
+        ><label
+          >Minimum seconds
+          <input
+            id="minimum"
+            type="number"
+            min=".04"
+            value="1"
+            step=".1" /></label
+        ><button id="detect">Analyse suggestions</button>
+      </div>
+      <p class="muted">
+        Lower thresholds find more cuts. Yellow = suggested, green = accepted,
+        red = rejected. Drag handles or nudge one source frame. Remove an
+        accepted boundary to merge its adjacent clips. Reanalysis preserves
+        reviewed/manual cuts.
+      </p>
+      <div id="cuts"></div>
+    </section>
+    <section>
+      <h2>Clips</h2>
+      <div class="row">
+        <button id="selectVisible">Select visible clips</button
+        ><button id="clearSelection">Clear export selection</button
+        ><label
+          >Filter characters
+          <select
+            id="filter"
+            multiple
+            aria-label="Filter characters"
+          ></select></label
+        ><label
+          >Match
+          <select id="filterMode">
+            <option value="any">Any selected character</option>
+            <option value="all">All together</option>
+          </select></label
+        ><label
+          ><input id="unknown" type="checkbox" checked />Include unidentified
+          clips</label
+        >
+      </div>
+      <p id="clipCount"></p>
+      <div id="clips"></div>
+    </section>
+    <section>
+      <h2>Characters — optional local analysis</h2>
+      <p class="muted">
+        Manual labels work without models. Automatic grouping is reviewed
+        evidence, not identity verification. Unknown/no-face clips remain
+        available.
+      </p>
+      <div class="row">
+        <input
+          id="characterName"
+          aria-label="New character name"
+          placeholder="Character name"
+        /><button id="newCharacter">Add character</button
+        ><button id="characterSetup" hidden>Analysis and model setup</button>
+      </div>
+      <div id="characters"></div>
+    </section>
+    <section>
+      <h2>Export selected scenes</h2>
+      <div class="row">
+        <label
+          >Cut mode
+          <select id="cutMode">
+            <option value="accurate">Frame-accurate re-encode</option>
+            <option value="copy">
+              Fast stream copy — outward keyframe snapping
+            </option>
+          </select></label
+        ><label
+          >Encoding
+          <select id="encoder">
+            <option value="h264">H.264 / AAC (CPU)</option>
+            <option value="resolve">DNxHR HQ / PCM for Resolve</option>
+          </select></label
+        ><label
+          >Audio
+          <select id="audio">
+            <option value="all">All audio tracks</option>
+            <option value="none">Remove audio</option>
+          </select></label
+        >
+      </div>
+      <div class="row">
+        <label
+          >Filename template
+          <input
+            id="template"
+            value="{number:04d} - {startFrame}-{endFrame}" /></label
+        ><label
+          >Start numbering
+          <input id="number" type="number" min="0" value="1" /></label
+        ><label
+          ><input id="combine" type="checkbox" />Also combine selected
+          clips</label
+        ><label><input id="folders" type="checkbox" />Character folders</label
+        ><label
+          >Shared scenes
+          <select id="shared">
+            <option value="shared">Multiple Characters folder</option>
+            <option value="every">Every character folder</option>
+            <option value="primary">Primary character folder</option>
+          </select></label
+        ><label
+          ><input id="crop" type="checkbox" />Validated Framecut black-bar
+          removal</label
+        ><label
+          ><input id="timelineExport" type="checkbox" />Experimental
+          EDL/FCPXML</label
+        >
+      </div>
+      <button id="export">Review export</button
+      ><button id="resolve">Open original in Resolve Converter</button>
+    </section>
+  </main>
+  <dialog id="dialog">
+    <h2 id="dialogTitle"></h2>
+    <div id="dialogBody"></div>
+    <button id="close">Close</button>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      el = (tag, text) => {
+        const n = document.createElement(tag);
+        if (text !== undefined) n.textContent = text;
+        return n;
+      };
+    let doc = null,
+      frame = 0,
+      region = [0, 0],
+      loop = false,
+      peaks = [],
+      positionVersion = 0,
+      drag = null,
+      playingFrame = false;
+    const call = (action, data = {}) =>
+      parent.request("scenepack", { action, ...data });
+    const say = (text) => ($("status").textContent = text);
+    async function work(fn) {
+      try {
+        await fn();
+      } catch (e) {
+        say(e.message);
+      }
+    }
+    function button(text, fn) {
+      const b = el("button", text);
+      b.onclick = () => work(fn);
+      return b;
+    }
+    function modal(title, body) {
+      $("dialogTitle").textContent = title;
+      $("dialogBody").replaceChildren(body);
+      $("dialog").showModal();
+    }
+    $("close").onclick = () => $("dialog").close();
+    async function projects() {
+      const rows = (await call("projects")).projects;
+      $("projects").replaceChildren(
+        ...rows.map((p) => new Option(p.name + " · " + p.path, p.id)),
+      );
+    }
+    async function use(value) {
+      doc = value;
+      frame = Math.min(frame, (doc.meta.frameCount || 1) - 1);
+      $("path").value = doc.meta.path;
+      $("editor").hidden = !doc.meta.frameCount;
+      if (!doc.meta.frameCount) {
+        say("Project saved. Prepare a lightweight proxy/frame index to begin.");
+        return;
+      }
+      const src = "/scenepack/" + doc.id + "/proxy.mp4";
+      if (!$("player").src.endsWith(src)) $("player").src = src;
+      peaks = (await call("wave", { id: doc.id })).peaks;
+      $("seek").max = doc.meta.frameCount - 1;
+      $("frame").max = doc.meta.frameCount - 1;
+      $("audio").replaceChildren(
+        new Option("All audio tracks", "all"),
+        new Option("Remove audio", "none"),
+        ...doc.meta.streams
+          .filter((s) => s.codec_type === "audio")
+          .map(
+            (s, i) =>
+              new Option(
+                "Audio " + i + " · " + (s.tags?.language || s.codec_name),
+                i,
+              ),
+          ),
+      );
+      render();
+      await seek(frame);
+    }
+    async function edit(operation, data = {}) {
+      if (!doc) throw Error("Open a project");
+      doc = await call("edit", {
+        id: doc.id,
+        revision: doc.revision,
+        operation,
+        ...data,
+      });
+      render();
+      return doc;
+    }
+    async function queued(action, data = {}) {
+      if (!doc) throw Error("Create/open a project");
+      const key = (await call(action, { id: doc.id, ...data })).job;
+      say("Queued " + action + ". Cancel or inspect progress in Queue.");
+      for (;;) {
+        const job = (
+          await parent.request("queue", { action: "list" })
+        ).jobs.find((j) => j.id === key);
+        if (!job) throw Error("Job history cleared");
+        if (job.status === "completed") {
+          say(job.result?.message || "Completed");
+          await use(await call("load", { id: doc.id }));
+          return job;
+        }
+        if (["failed", "interrupted", "cancelled"].includes(job.status))
+          throw Error(job.error || job.status);
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+    $("load").onclick = () =>
+      work(async () => {
+        await use(await call("create", { path: $("path").value }));
+        await projects();
+      });
+    $("pick").onclick = () =>
+      work(async () => {
+        $("path").value = (await call("pick")).path;
+      });
+    $("open").onclick = () =>
+      work(async () => {
+        await use(await call("load", { id: $("projects").value }));
+      });
+    $("prepare").onclick = () =>
+      work(() => queued("prepare", { audio: +$("previewAudio").value }));
+    function paintPosition() {
+      const duration = doc.meta.timelineDuration;
+      $("seek").value = frame;
+      $("frame").value = frame;
+      $("head").style.left = (100 * $("player").currentTime) / duration + "%";
+      $("region").style.left = (100 * region[0]) / doc.meta.frameCount + "%";
+      $("region").style.width =
+        (100 * Math.max(0, region[1] - region[0])) / doc.meta.frameCount + "%";
+      $("regionLabel").textContent = region.join(" → ");
+    }
+    async function seek(n) {
+      if (!doc?.meta.frameCount) return;
+      n = Math.max(0, Math.min(doc.meta.frameCount - 1, Math.round(n)));
+      const v = ++positionVersion,
+        pos = await call("position", { id: doc.id, frame: n });
+      if (v !== positionVersion) return;
+      frame = pos.frame;
+      $("player").currentTime = pos.time;
+      $("position").textContent = `Frame ${frame} · ${pos.time.toFixed(
+        6,
+      )} s · original PTS ${pos.originalPTS.toFixed(6)}`;
+      if ($("player").paused) {
+        $("still").src = `/scenepack/${doc.id}/thumb?frame=${frame}`;
+        $("still").hidden = false;
+      }
+      paintPosition();
+    }
+    window.pauseStudio = () => {
+      $("player").pause();
+      loop = false;
+    };
+    $("player").onplay = () => ($("still").hidden = true);
+    $("player").ontimeupdate = () => {
+      if (!doc) return;
+      if (loop && region[1] > region[0])
+        work(async () => {
+          const end = await call("position", { id: doc.id, frame: region[1] });
+          if ($("player").currentTime >= end.time) {
+            const start = await call("position", {
+              id: doc.id,
+              frame: region[0],
+            });
+            $("player").currentTime = start.time;
+          }
+        });
+      if (playingFrame) return;
+      playingFrame = true;
+      const v = ++positionVersion;
+      call("position", { id: doc.id, time: $("player").currentTime })
+        .then((pos) => {
+          if (v === positionVersion) {
+            frame = pos.frame;
+            $("position").textContent = `Frame ${frame} · ${pos.time.toFixed(
+              6,
+            )} s`;
+            paintPosition();
+          }
+        })
+        .catch((e) => say(e.message))
+        .finally(() => (playingFrame = false));
+    };
+    $("player").onended = () => {
+      if (loop) {
+        work(async () => {
+          await seek(region[0]);
+          await $("player").play();
+        });
+      }
+    };
+    $("play").onclick = () =>
+      work(() =>
+        $("player").paused ? $("player").play() : $("player").pause(),
+      );
+    $("previous").onclick = () =>
+      work(async () => {
+        $("player").pause();
+        await seek(frame - 1);
+      });
+    $("next").onclick = () =>
+      work(async () => {
+        $("player").pause();
+        await seek(frame + 1);
+      });
+    $("go").onclick = () => work(() => seek(+$("frame").value));
+    $("seek").oninput = () => work(() => seek(+$("seek").value));
+    $("undo").onclick = () => work(() => edit("undo"));
+    $("redo").onclick = () => work(() => edit("redo"));
+    $("addCut").onclick = () => work(() => edit("cut", { frame }));
+    $("regionStart").onclick = () => {
+      region[0] = frame;
+      paintPosition();
+    };
+    $("regionEnd").onclick = () => {
+      region[1] = Math.min(doc.meta.frameCount, frame + 1);
+      paintPosition();
+    };
+    $("loopRegion").onclick = () => {
+      loop = !loop;
+      say(loop ? "Region looping enabled" : "Loop disabled");
+    };
+    $("saveRegion").onclick = () =>
+      work(() => edit("region", { start: region[0], end: region[1] }));
+    $("detect").onclick = () =>
+      work(() =>
+        queued("detect", {
+          engine: $("detector").value,
+          threshold: +$("threshold").value,
+          minimum: +$("minimum").value,
+        }),
+      );
+    function visible() {
+      const chosen = [...$("filter").selectedOptions].map((o) => o.value);
+      return doc.clips.filter((c) =>
+        !c.characters.length
+          ? $("unknown").checked
+          : !chosen.length ||
+            ($("filterMode").value === "all"
+              ? chosen.every((k) => c.characters.includes(k))
+              : chosen.some((k) => c.characters.includes(k))),
+      );
+    }
+    async function select(ids) {
+      await edit("select", { selected: ids });
+    }
+    $("selectVisible").onclick = () =>
+      work(() =>
+        select([
+          ...new Set([...doc.state.selected, ...visible().map((c) => c.id)]),
+        ]),
+      );
+    $("clearSelection").onclick = () => work(() => select([]));
+    for (const key of ["filter", "filterMode", "unknown"])
+      $(key).onchange = drawClips;
+    function drawClips() {
+      $("clips").replaceChildren();
+      const rows = visible();
+      $(
+        "clipCount",
+      ).textContent = `${rows.length} visible / ${doc.clips.length} clips · ${doc.state.selected.length} explicitly selected for export`;
+      for (const c of rows) {
+        const box = el("div");
+        box.className = "card";
+        const check = el("input");
+        check.type = "checkbox";
+        check.checked = c.selected;
+        check.setAttribute("aria-label", "Export clip " + c.id);
+        check.onchange = () =>
+          work(() =>
+            select(
+              check.checked
+                ? [...doc.state.selected, c.id]
+                : doc.state.selected.filter((k) => k !== c.id),
+            ),
+          );
+        const label = el(
+          "label",
+          `Frames ${c.startFrame}–${c.endFrame - 1} · ${c.start.toFixed(
+            3,
+          )}–${c.end.toFixed(3)} s`,
+        );
+        label.prepend(check);
+        box.append(
+          label,
+          el(
+            "p",
+            c.characters
+              .map(
+                (k) =>
+                  doc.state.characters.find((x) => x.id === k)?.name ||
+                  "Unnamed",
+              )
+              .join(", ") || "Unidentified",
+          ),
+          button("Preview clip", async () => {
+            region = [c.startFrame, c.endFrame];
+            loop = true;
+            await seek(c.startFrame);
+            await $("player").play();
+          }),
+        );
+        const assigned = el("select");
+        assigned.multiple = true;
+        assigned.setAttribute("aria-label", "Characters in clip " + c.id);
+        for (const character of doc.state.characters) {
+          const o = new Option(character.name, character.id);
+          o.selected = c.characters.includes(character.id);
+          assigned.add(o);
+        }
+        box.append(
+          assigned,
+          button("Apply character labels", () =>
+            edit("assign", {
+              start: c.startFrame,
+              end: c.endFrame,
+              characters: [...assigned.selectedOptions].map((o) => o.value),
+            }),
+          ),
+        );
+        $("clips").append(box);
+      }
+    }
+    function render() {
+      if (!doc.meta.frameCount) return;
+      $("undo").disabled = !doc.canUndo;
+      $("redo").disabled = !doc.canRedo;
+      const selected = [...$("filter").selectedOptions].map((o) => o.value);
+      $("filter").replaceChildren(
+        ...doc.state.characters.map((c) => {
+          const o = new Option(c.name, c.id);
+          o.selected = selected.includes(c.id);
+          return o;
+        }),
+      );
+      $("marks").replaceChildren();
+      $("cuts").replaceChildren();
+      for (const cut of doc.state.cuts) {
+        const mark = el("button");
+        mark.className = "cut " + cut.status;
+        mark.title = `${cut.kind} · frame ${cut.frame} · ${cut.status}`;
+        mark.setAttribute("aria-label", "Drag boundary " + cut.frame);
+        mark.style.left = (100 * cut.time) / doc.meta.timelineDuration + "%";
+        mark.onpointerdown = (e) => {
+          e.stopPropagation();
+          drag = { cut, mark };
+          mark.setPointerCapture(e.pointerId);
+        };
+        mark.onpointermove = (e) => {
+          if (drag?.mark === mark) {
+            const r = $("timeline").getBoundingClientRect();
+            mark.style.left =
+              100 * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) +
+              "%";
+          }
+        };
+        mark.onpointerup = (e) => {
+          if (drag?.mark !== mark) return;
+          drag = null;
+          mark.releasePointerCapture(e.pointerId);
+          const r = $("timeline").getBoundingClientRect();
+          work(async () => {
+            const p = await call("position", {
+              id: doc.id,
+              time: Math.max(
+                0,
+                ((e.clientX - r.left) / r.width) * doc.meta.timelineDuration,
+              ),
+            });
+            await edit("cut", { cut: cut.id, frame: p.frame });
+          });
+        };
+        $("marks").append(mark);
+        const card = el("div");
+        card.className = "card";
+        card.append(
+          el("strong", `${cut.kind} · frame ${cut.frame} · ${cut.status}`),
+        );
+        const pair = el("div");
+        pair.className = "pair";
+        for (const n of [cut.frame - 1, cut.frame]) {
+          const image = el("img");
+          image.loading = "lazy";
+          image.src = `/scenepack/${doc.id}/thumb?frame=${n}`;
+          image.alt = (n < cut.frame ? "Before" : "After") + " boundary";
+          pair.append(image);
+        }
+        card.append(
+          pair,
+          button("Accept", () =>
+            edit("cut", { cut: cut.id, frame: cut.frame, status: "accepted" }),
+          ),
+          button("Reject / merge", () => edit("remove_cut", { cut: cut.id })),
+          button("−1 frame", () =>
+            edit("cut", { cut: cut.id, frame: cut.frame - 1 }),
+          ),
+          button("+1 frame", () =>
+            edit("cut", { cut: cut.id, frame: cut.frame + 1 }),
+          ),
+          button("Loop boundary", async () => {
+            region = [
+              Math.max(0, cut.frame - 10),
+              Math.min(doc.meta.frameCount, cut.frame + 10),
+            ];
+            loop = true;
+            await seek(region[0]);
+            await $("player").play();
+          }),
+        );
+        $("cuts").append(card);
+      }
+      drawTimeline();
+      drawClips();
+      drawCharacters();
+      paintPosition();
+    }
+    function drawTimeline() {
+      const w =
+        Math.max(300, $("timelineViewport").clientWidth) * +$("zoom").value;
+      $("timeline").style.width = w + "px";
+      $("wave").width = Math.min(16000, w);
+      $("wave").height = 65;
+      const ctx = $("wave").getContext("2d");
+      ctx.fillStyle = "#9bbde5";
+      for (let i = 0; i < peaks.length; i++) {
+        const h = peaks[i] * 60;
+        ctx.fillRect(
+          (i / peaks.length) * $("wave").width,
+          (65 - h) / 2,
+          Math.max(1, $("wave").width / peaks.length),
+          h,
+        );
+      }
+      $("thumbs").replaceChildren();
+      for (let i = 1; i <= doc.preview.thumbs; i++) {
+        const image = el("img");
+        image.loading = "lazy";
+        image.src = `/scenepack/${doc.id}/thumbs/${String(i).padStart(
+          4,
+          "0",
+        )}.jpg`;
+        image.style.left =
+          (((i - 1) * doc.preview.interval) / doc.meta.timelineDuration) * 100 +
+          "%";
+        image.alt = "Timeline thumbnail " + i;
+        $("thumbs").append(image);
+      }
+    }
+    $("zoom").oninput = drawTimeline;
+    $("timeline").onpointerdown = (e) => {
+      if (e.target.classList.contains("cut")) return;
+      const r = $("timeline").getBoundingClientRect();
+      drag = {
+        time: Math.max(
+          0,
+          ((e.clientX - r.left) / r.width) * doc.meta.timelineDuration,
+        ),
+      };
+      $("timeline").setPointerCapture(e.pointerId);
+    };
+    $("timeline").onpointerup = (e) => {
+      if (!drag || drag.cut) return;
+      const r = $("timeline").getBoundingClientRect(),
+        start = drag.time,
+        end = Math.max(
+          0,
+          ((e.clientX - r.left) / r.width) * doc.meta.timelineDuration,
+        );
+      drag = null;
+      $("timeline").releasePointerCapture(e.pointerId);
+      work(async () => {
+        const p = await call("position", { id: doc.id, time: end });
+        if ($("dragRegion").checked) {
+          const a = await call("position", { id: doc.id, time: start });
+          region = [Math.min(a.frame, p.frame), Math.max(a.frame, p.frame) + 1];
+          paintPosition();
+        } else await seek(p.frame);
+      });
+    };
+    function drawCharacters() {
+      $("characters").replaceChildren();
+      for (const c of doc.state.characters) {
+        const box = el("div");
+        box.className = "card";
+        const name = el("input");
+        name.value = c.name;
+        name.setAttribute("aria-label", "Name character " + c.id);
+        box.append(
+          name,
+          button("Save name", () =>
+            edit("character_name", { character: c.id, name: name.value }),
+          ),
+          el(
+            "p",
+            `${
+              doc.state.observations.filter((o) => o.character === c.id).length
+            } appearances`,
+          ),
+        );
+        if (c.thumbnail) {
+          const image = el("img");
+          image.src = "/scenepack/" + doc.id + "/" + c.thumbnail;
+          image.style.maxWidth = "100%";
+          box.append(image);
+        }
+        $("characters").append(box);
+      }
+    }
+    $("newCharacter").onclick = () =>
+      work(() => edit("character_add", { name: $("characterName").value }));
+    $("characterSetup").onclick = () =>
+      work(async () => {
+        if (!window.characterSetup)
+          throw Error(
+            "Character analysis is not yet installed in this development milestone",
+          );
+        await window.characterSetup();
+      });
+    function options() {
+      return {
+        mode: $("cutMode").value,
+        encoder: $("encoder").value,
+        audio: $("audio").value,
+        template: $("template").value,
+        number: +$("number").value,
+        combine: $("combine").checked,
+        characters: $("folders").checked,
+        shared: $("shared").value,
+        crop: $("crop").checked,
+        timeline: $("timelineExport").checked,
+      };
+    }
+    $("export").onclick = () =>
+      work(async () => {
+        const settings = options(),
+          review = await call("export_review", {
+            id: doc.id,
+            revision: doc.revision,
+            options: settings,
+          });
+        const box = el("div");
+        box.append(
+          el(
+            "p",
+            "Review requested and actual keyframe ranges, filenames and audio options. Only these clips will be exported. Original media is never overwritten.",
+          ),
+          el("pre", JSON.stringify(review, null, 2)),
+          button("Confirm scene export", async () => {
+            $("dialog").close();
+            await queued("export", {
+              revision: review.revision,
+              options: settings,
+              confirm: true,
+            });
+          }),
+        );
+        modal("Review scene export", box);
+      });
+    $("resolve").onclick = () => parent.sendTo("resolve", doc.meta.path);
+    $("shortcuts").onclick = () =>
+      modal(
+        "Keyboard shortcuts",
+        el(
+          "p",
+          "Space: playback · Left/Right: one frame · K: manual cut · I/O: region in/out · Ctrl+Z: undo · Ctrl+Shift+Z: redo. Text inputs keep normal typing. Frame numbers use the indexed decoded presentation order, including VFR.",
+        ),
+      );
+    document.onkeydown = (e) => {
+      if (
+        ["INPUT", "TEXTAREA", "SELECT"].includes(
+          document.activeElement.tagName,
+        ) ||
+        !doc?.meta.frameCount ||
+        $("dialog").open
+      )
+        return;
+      const map = {
+        ArrowLeft: "previous",
+        ArrowRight: "next",
+        Space: "play",
+        KeyK: "addCut",
+        KeyI: "regionStart",
+        KeyO: "regionEnd",
+      };
+      if (e.ctrlKey && e.code === "KeyZ") {
+        e.preventDefault();
+        $(e.shiftKey ? "redo" : "undo").click();
+      } else if (map[e.code]) {
+        e.preventDefault();
+        $(map[e.code]).click();
+      }
+    };
+    work(projects);
+  </script>
+</html>

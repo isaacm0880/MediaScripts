@@ -623,3 +623,20 @@ Phase 4D focused tests are in `tests/test_music_organisation.py`,
 `tests/test_music_enrich.py` and `tests/browser_music_content.py`.
 See [the final Phase 4 audit](docs/phase-4-final-audit.md) for exact regression
 results, format limits and remaining manual acceptance.
+
+### Scenepack Studio (Phase 5, in development)
+
+The dedicated Video workspace now supports persistent projects, disk-backed
+presentation-frame indexing (including VFR), lightweight H.264/AAC proxies,
+waveform/thumbnails, frame stepping, draggable/editable cut suggestions,
+regions/loops, keyboard shortcuts, project undo/redo, explicit clip selection
+and reviewed exports. FFmpeg cut/fade-to-black detection works without AI;
+optional PySceneDetect requires installation. Manual character labels work
+offline. Exports include original frame/PTS manifests, optional character
+folders/combined clips, keyframe-snapped stream copy or accurate H.264/Resolve
+DNxHR output. Sources stay unchanged. EDL/FCPXML are experimental integer-CFR
+exports requiring Resolve validation.
+
+See [Scenepack Studio](docs/scenepack-studio.md) and
+[development status](DEVELOPMENT_STATUS.md) for exact milestone coverage,
+verification and outstanding Phase 5 work. Phase 6/7 are not included.
