@@ -1,0 +1,431 @@
+"""Read-only SQLite library index and reviewed, recoverable metadata writes."""
+
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess as sp
+import tempfile
+import time
+import uuid
+
+EXTENSIONS = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".ape", ".wv"}
+FIELDS = "title artist albumartist album genre date originaldate tracknumber discnumber composer copyright organization label catalognumber bpm isrc comment lyrics musicbrainz_trackid musicbrainz_albumid musicbrainz_artistid musicbrainz_albumartistid".split()
+
+
+def home():
+    p = (
+        Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+        / "media-tools/music"
+    )
+    p.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return p
+
+
+def db():
+    class Connection(sqlite3.Connection):
+        def __exit__(self, *args):
+            try:
+                return super().__exit__(*args)
+            finally:
+                self.close()
+
+    c = sqlite3.connect(home() / "library.sqlite", timeout=30, factory=Connection)
+    c.row_factory = sqlite3.Row
+    c.executescript("""CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
+    CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY,root TEXT,stamp TEXT,tags TEXT,size INTEGER,duration REAL,art INTEGER,hash TEXT,error TEXT);
+    CREATE TABLE IF NOT EXISTS transactions(id TEXT PRIMARY KEY,record TEXT);
+    CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,record TEXT);""")
+    return c
+
+
+def settings(values=None):
+    with db() as c:
+        if values is not None:
+            for k, v in values.items():
+                c.execute(
+                    "INSERT OR REPLACE INTO settings VALUES (?,?)", (k, json.dumps(v))
+                )
+        return {
+            r["key"]: json.loads(r["value"])
+            for r in c.execute("SELECT * FROM settings")
+        }
+
+
+def stamp(p):
+    s = p.stat()
+    return f"{s.st_dev}:{s.st_ino}:{s.st_size}:{s.st_mtime_ns}:{s.st_ctime_ns}"
+
+
+def filehash(p):
+    with p.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def audiohash(p):
+    r = sp.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            str(p),
+            "-map",
+            "0:a",
+            "-c",
+            "copy",
+            "-f",
+            "hash",
+            "-",
+        ],
+        capture_output=True,
+    )
+    if r.returncode:
+        raise ValueError(r.stderr.decode(errors="replace")[-700:])
+    return r.stdout.decode().strip()
+
+
+def read(p):
+    import mutagen
+
+    raw = mutagen.File(p)
+    easy = mutagen.File(p, easy=True)
+    if raw is None or easy is None:
+        raise ValueError("Unsupported audio format")
+    tags = {k: [str(v) for v in vs] for k, vs in (easy.tags or {}).items()}
+    art = bool(
+        getattr(raw, "pictures", [])
+        or (
+            raw.tags
+            and (
+                raw.tags.get("covr")
+                or raw.tags.get("metadata_block_picture")
+                or getattr(raw.tags, "getall", lambda k: [])("APIC")
+            )
+        )
+    )
+    import music_tags
+
+    tags.update(music_tags.extra(raw))
+    return tags, raw.info.length, art
+
+
+def scan(root, report=lambda p: None):
+    root = Path(root).expanduser().absolute()
+    if not root.is_dir():
+        return {"message": "Unavailable library " + str(root)}
+    count = 0
+    errors = []
+    seen = set()
+    with db() as c:
+        for folder, dirs, files in os.walk(
+            root, followlinks=False, onerror=lambda e: errors.append(str(e))
+        ):
+            dirs[:] = [d for d in dirs if not d.startswith(".media-tools")]
+            for name in files:
+                p = Path(folder) / name
+                if p.suffix.lower() not in EXTENSIONS or p.is_symlink():
+                    continue
+                seen.add(str(p))
+                old = c.execute(
+                    "SELECT stamp FROM tracks WHERE path=?", (str(p),)
+                ).fetchone()
+                try:
+                    st = stamp(p)
+                    if old and old["stamp"] == st:
+                        continue
+                    tags, duration, art = read(p)
+                    digest = audiohash(p)
+                    if stamp(p) != st:
+                        raise ValueError("File changed during scan")
+                    c.execute(
+                        "INSERT OR REPLACE INTO tracks VALUES (?,?,?,?,?,?,?,?,?)",
+                        (
+                            str(p),
+                            str(root),
+                            st,
+                            json.dumps(tags),
+                            p.stat().st_size,
+                            duration,
+                            int(art),
+                            digest,
+                            "",
+                        ),
+                    )
+                    count += 1
+                except Exception as e:
+                    errors.append(str(p) + ": " + str(e))
+        if not errors:
+            for row in c.execute(
+                "SELECT path FROM tracks WHERE root=?", (str(root),)
+            ).fetchall():
+                if row["path"] not in seen:
+                    c.execute("DELETE FROM tracks WHERE path=?", (row["path"],))
+    return dict(message=f"Indexed {count} changed files. " + "\n".join(errors))
+
+
+def listing(d):
+    sort = d.get("sort", "path")
+    columns = {
+        "path": "path",
+        "size": "size",
+        "duration": "duration",
+        "artist": "json_extract(tags,'$.artist[0]')",
+        "album": "json_extract(tags,'$.album[0]')",
+        "genre": "json_extract(tags,'$.genre[0]')",
+        "date": "json_extract(tags,'$.date[0]')",
+    }
+    if sort not in columns:
+        raise ValueError("Invalid sort")
+    query = "%" + d.get("search", "") + "%"
+    with db() as c:
+        where = "(path LIKE ? OR tags LIKE ?)"
+        args = [query, query]
+        flag = d.get("flag")
+        if flag == "art":
+            where += " AND art=0"
+        if flag == "tags":
+            where += " AND (json_extract(tags,'$.title') IS NULL OR json_extract(tags,'$.artist') IS NULL OR json_extract(tags,'$.album') IS NULL)"
+        if flag == "duplicates":
+            where += (
+                " AND hash IN (SELECT hash FROM tracks GROUP BY hash HAVING count(*)>1)"
+            )
+        rows = c.execute(
+            "SELECT * FROM tracks WHERE "
+            + where
+            + " ORDER BY "
+            + columns[sort]
+            + (" DESC" if d.get("desc") else "")
+            + " LIMIT 200 OFFSET ?",
+            (*args, max(0, int(d.get("offset", 0)))),
+        ).fetchall()
+        stats = dict(
+            c.execute(
+                "SELECT count(*) AS files,coalesce(sum(size),0) AS bytes,coalesce(sum(duration),0) AS seconds FROM tracks"
+            ).fetchone()
+        )
+        total = c.execute(
+            "SELECT count(*) FROM tracks WHERE " + where, args
+        ).fetchone()[0]
+    return dict(
+        rows=[dict(r, tags=json.loads(r["tags"])) for r in rows],
+        stats=stats,
+        total=total,
+        fields=FIELDS,
+    )
+
+
+def track(path):
+    with db() as c:
+        r = c.execute("SELECT * FROM tracks WHERE path=?", (path,)).fetchone()
+    if not r:
+        raise ValueError("Scan this file first")
+    p = Path(path)
+    if not p.is_file() or p.is_symlink() or stamp(p) != r["stamp"]:
+        raise ValueError("File unavailable or externally changed. Rescan first.")
+    return dict(r, tags=json.loads(r["tags"]))
+
+
+def plan(d):
+    changes = d.get("changes", {})
+    if any(
+        not isinstance(v, list) or not all(isinstance(x, str) for x in v)
+        for v in changes.values()
+    ):
+        raise ValueError("Tags must be lists of text values")
+    locked = settings().get("locks", [])
+    rows = []
+    for path in d["paths"]:
+        r = track(path)
+        after = {**r["tags"], **{k: v for k, v in changes.items() if k not in locked}}
+        dest = Path(path)
+        if d.get("template"):
+            fields = {
+                k: re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", " ; ".join(v))
+                for k, v in after.items()
+            }
+            fields.update(
+                album_artist=fields.get("albumartist", "Unknown artist"),
+                year=fields.get("date", "")[:4],
+                track=fields.get("tracknumber", "0").split("/")[0],
+            )
+            relative = d["template"].format_map(fields)
+            if Path(relative).is_absolute() or ".." in Path(relative).parts:
+                raise ValueError("Invalid relative template")
+            dest = Path(r["root"]) / (relative + Path(path).suffix)
+        if str(dest) != path and dest.exists():
+            raise ValueError("Filename collision " + str(dest))
+        rows.append(
+            dict(
+                path=path,
+                dest=str(dest),
+                stamp=r["stamp"],
+                before=r["tags"],
+                changes={k: v for k, v in changes.items() if k not in locked},
+                hash=r["hash"],
+            )
+        )
+    if len({r["dest"] for r in rows}) != len(rows):
+        raise ValueError("Batch filename collision")
+    for row in rows:
+        if d.get("art"):
+            row["art"] = d["art"]
+    key = uuid.uuid4().hex
+    with db() as c:
+        c.execute("INSERT INTO plans VALUES (?,?)", (key, json.dumps(rows)))
+    return dict(id=key, rows=rows)
+
+
+def save_tags(p, changes):
+    import mutagen
+    import music_tags
+
+    for key, values in changes.items():
+        f = mutagen.File(p, easy=True)
+        if f.tags is None:
+            f.add_tags()
+        try:
+            if values:
+                f[key] = values
+            elif key in f:
+                del f[key]
+            f.save()
+        except (KeyError, ValueError):
+            raw = mutagen.File(p)
+            music_tags.write(raw, mutagen.File(p, easy=True), {key: values}).save()
+
+
+def execute(key):
+    with db() as c:
+        row = c.execute("SELECT record FROM plans WHERE id=?", (key,)).fetchone()
+        if not row:
+            raise ValueError("Review a new plan before writing")
+        rows = json.loads(row[0])
+        c.execute("DELETE FROM plans WHERE id=?", (key,))
+    done = 0
+    for r in rows:
+        p = Path(r["path"])
+        dest = Path(r["dest"])
+        if stamp(p) != r["stamp"]:
+            raise ValueError("External modification " + str(p))
+        backup = Path(settings().get("backup") or home() / "backups") / uuid.uuid4().hex
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, backup)
+        if filehash(backup) != filehash(p):
+            raise ValueError("Backup verification failed")
+        tid = uuid.uuid4().hex
+        record = dict(
+            path=str(p),
+            dest=str(dest),
+            backup=str(backup),
+            status="prepared",
+            before=filehash(p),
+            time=time.time(),
+        )
+
+        def journal():
+            with db() as c:
+                c.execute(
+                    "INSERT OR REPLACE INTO transactions VALUES (?,?)",
+                    (tid, json.dumps(record)),
+                )
+
+        journal()
+        fd, tmp = tempfile.mkstemp(
+            prefix=".media-tools-tag-", suffix=p.suffix, dir=p.parent
+        )
+        os.close(fd)
+        tmp = Path(tmp)
+        try:
+            shutil.copy2(p, tmp)
+            save_tags(tmp, r["changes"])
+            if r.get("art"):
+                import music_art
+
+                music_art.edit(tmp, r["art"])
+            if audiohash(tmp) != r["hash"]:
+                raise ValueError("Audio packet integrity check failed")
+            if stamp(p) != r["stamp"]:
+                raise ValueError("File changed during preparation")
+            if dest != p:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with dest.open("xb") as out, tmp.open("rb") as inp:
+                    shutil.copyfileobj(inp, out)
+                    out.flush()
+                    os.fsync(out.fileno())
+                if filehash(dest) != filehash(tmp):
+                    raise ValueError("Destination verification failed")
+                p.unlink()
+            else:
+                with tmp.open("rb") as f:
+                    os.fsync(f.fileno())
+                os.replace(tmp, p)
+            record.update(status="completed", after=filehash(dest))
+            journal()
+            done += 1
+        finally:
+            tmp.unlink(missing_ok=True)
+    return dict(output="", message=f"Updated {done} files. Originals backed up.")
+
+
+def undo(key):
+    with db() as c:
+        r = json.loads(
+            c.execute("SELECT record FROM transactions WHERE id=?", (key,)).fetchone()[
+                0
+            ]
+        )
+    p = Path(r["path"])
+    dest = Path(r["dest"])
+    backup = Path(r["backup"])
+    if r["status"] == "restored":
+        raise ValueError("Already restored")
+    if dest.exists() and filehash(dest) != r.get("after", r["before"]):
+        raise ValueError("External changes prevent automatic restoration")
+    if dest != p and p.exists():
+        raise ValueError("Original name is occupied")
+    fd, tmp = tempfile.mkstemp(prefix=".media-tools-restore-", dir=p.parent)
+    os.close(fd)
+    try:
+        shutil.copy2(backup, tmp)
+        if filehash(Path(tmp)) != r["before"]:
+            raise ValueError("Backup damaged")
+        os.replace(tmp, p)
+        if dest != p:
+            dest.unlink()
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    r["status"] = "restored"
+    with db() as c:
+        c.execute("UPDATE transactions SET record=? WHERE id=?", (json.dumps(r), key))
+    return dict(message="Original restored. Rescan to refresh.")
+
+
+def api(d):
+    a = d["action"]
+    if a == "settings":
+        return settings(d.get("values"))
+    if a == "list":
+        return listing(d)
+    if a == "plan":
+        return plan(d)
+    if a == "undo":
+        return undo(d["id"])
+    if a == "covers":
+        import music_art
+
+        return dict(images=music_art.view(track(d["path"])["path"]))
+    if a == "history":
+        with db() as c:
+            return dict(
+                rows=[
+                    dict(id=r["id"], **json.loads(r["record"]))
+                    for r in c.execute("SELECT * FROM transactions ORDER BY rowid DESC")
+                ]
+            )
+    raise ValueError("Invalid library request")
