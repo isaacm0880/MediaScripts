@@ -20,6 +20,9 @@ def process(tool, data, work):
         emit(dict(percent=percent))
 
     if tool=='music':
+        if data['action']=='enrichment_scan':
+            import music_enrich
+            return music_enrich.scan(data['paths'],progress,data.get('online',False),data.get('low',500))
         if data['action']=='scan':return dict(output='',**music.scan(data['path'],progress))
         return music.execute(data['id'])
     if tool in ("image", "background"):

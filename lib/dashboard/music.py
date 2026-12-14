@@ -16,7 +16,7 @@ import time
 import uuid
 
 EXTENSIONS = {".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav", ".aiff", ".ape", ".wv"}
-FIELDS = "title artist albumartist album genre date originaldate tracknumber discnumber composer copyright organization label catalognumber bpm isrc comment lyrics musicbrainz_trackid musicbrainz_albumid musicbrainz_artistid musicbrainz_albumartistid".split()
+FIELDS = "title artist albumartist album genre date originaldate tracknumber discnumber composer copyright organization label catalognumber bpm isrc comment lyrics syncedlyrics instrumental musicbrainz_trackid musicbrainz_albumid musicbrainz_artistid musicbrainz_albumartistid".split()
 
 
 def home():
@@ -44,6 +44,7 @@ def db():
     CREATE TABLE IF NOT EXISTS transactions(id TEXT PRIMARY KEY,record TEXT);
     CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,record TEXT);
     CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY,record TEXT);
+    CREATE TABLE IF NOT EXISTS enrichments(id TEXT PRIMARY KEY,record TEXT);
     CREATE INDEX IF NOT EXISTS tracks_root ON tracks(root);
     CREATE INDEX IF NOT EXISTS tracks_hash ON tracks(hash);
     CREATE INDEX IF NOT EXISTS tracks_album ON tracks(json_extract(tags,'$.album[0]'));
@@ -443,7 +444,15 @@ def plan(d):
         for v in group.values()
     ):
         raise ValueError("Tags must be lists of text values")
-    locked = settings().get("locks", [])
+    import music_art, music_sidecars, music_lyrics
+
+    locked = set(settings().get("locks", []))
+    if "lyrics" in locked:
+        locked.update(("syncedlyrics", "instrumental"))
+    art_locked = bool(locked & {"artwork", "pictures", "art"})
+    art_cache = {}
+    sidecar_targets = {}
+
     if d.get("extract"):
         if len(d["paths"]) != 1:
             raise ValueError(
@@ -461,6 +470,8 @@ def plan(d):
         source = Path(path)
         if not source.is_file() or source.is_symlink() or stamp(source) != r["stamp"]:
             raise ValueError("File unavailable or externally changed. Rescan first.")
+        if changes.get("syncedlyrics") and "syncedlyrics" not in locked:
+            music_lyrics.validate("\n".join(changes["syncedlyrics"]))
         after = {**r["tags"], **{k: v for k, v in changes.items() if k not in locked}}
         dest = Path(path)
         if d.get("template"):
@@ -506,8 +517,55 @@ def plan(d):
     if len({r["dest"] for r in rows}) != len(rows):
         raise ValueError("Batch filename collision")
     for row in rows:
-        if d.get("art"):
-            row["art"] = d["art"]
+        request = d.get("perFileArt", {}).get(row["path"], d.get("art"))
+        specs = list(d.get("sidecars", {}).get(row["path"], []))
+        specs = [
+            spec
+            for spec in specs
+            if not (
+                spec.get("kind", "artwork" if spec.get("asset") else "lyrics")
+                == "lyrics"
+                and locked & {"lyrics", "syncedlyrics"}
+            )
+            and not (
+                spec.get("kind", "artwork" if spec.get("asset") else "lyrics")
+                == "artwork"
+                and art_locked
+            )
+        ]
+        if request and not art_locked:
+            cache_key = json.dumps(request, sort_keys=True)
+            if cache_key not in art_cache:
+                art_cache[cache_key] = music_art.normalise(request)
+            row["art"] = art_cache[cache_key]
+            resolved = music_art.resolve(music_art.pictures(row["path"]), row["art"])
+            if Path(row["path"]).suffix.lower() == ".m4a" and any(
+                pic["mime"] not in ("image/jpeg", "image/png") for pic in resolved
+            ):
+                raise ValueError(
+                    "M4A embeds JPEG/PNG only; convert the preview before staging"
+                )
+            if request.get("folder"):
+                if not resolved:
+                    raise ValueError("No artwork to export")
+                specs.append(
+                    dict(
+                        name=request["folder"],
+                        asset=music_art.store(resolved[-1]["data"])["asset"],
+                        kind="artwork",
+                    )
+                )
+        for spec in music_sidecars.plan(row["dest"], specs):
+            previous = sidecar_targets.get(spec["path"])
+            if previous:
+                if previous["after"] != spec["after"]:
+                    raise ValueError(
+                        "Conflicting batch sidecar contents: " + spec["path"]
+                    )
+                row.setdefault("sharedSidecars", []).append(spec["path"])
+            else:
+                sidecar_targets[spec["path"]] = spec
+                row.setdefault("sidecars", []).append(spec)
     key = uuid.uuid4().hex
     with db() as c:
         c.execute("INSERT INTO plans VALUES (?,?)", (key, json.dumps(rows)))
@@ -515,9 +573,12 @@ def plan(d):
     for row in rows:
         item = dict(row)
         if item.get("art"):
-            item["art"] = {k: v for k, v in item["art"].items() if k != "data"} | {
-                "image_bytes": len(item["art"].get("data", "")) * 3 // 4
-            }
+            item["art"] = dict(item["art"])
+            item["art"]["assets"] = [
+                dict(asset=op["asset"], **music_art.info(music_art.asset(op["asset"])))
+                for op in item["art"].get("operations", [])
+                if op.get("asset")
+            ]
         summary.append(item)
     return dict(id=key, rows=summary)
 
@@ -559,12 +620,29 @@ def execute(key):
             raise ValueError("Review a new plan before writing")
         rows = json.loads(row[0])
         c.execute("DELETE FROM plans WHERE id=?", (key,))
+    import music_sidecars
+
     done = 0
     for r in rows:
         p = Path(r["path"])
         dest = Path(r["dest"])
         if stamp(p) != r["stamp"]:
             raise ValueError("External modification " + str(p))
+        locks_now = set(settings().get("locks", []))
+        if "lyrics" in locks_now:
+            locks_now.update(("syncedlyrics", "instrumental"))
+        if (
+            set(r["changes"]) & locks_now
+            or r.get("art")
+            and locks_now & {"artwork", "pictures", "art"}
+            or any(side.get("asset") is not None for side in r.get("sidecars", []))
+            and locks_now & {"artwork", "pictures", "art"}
+            or any(side.get("text") is not None for side in r.get("sidecars", []))
+            and locks_now & {"lyrics", "syncedlyrics"}
+        ):
+            raise ValueError("Field locks changed. Review a new plan before writing.")
+        for side in r.get("sidecars", []):
+            music_sidecars.check(side)
         backup = Path(settings().get("backup") or home() / "backups") / uuid.uuid4().hex
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, backup)
@@ -580,6 +658,7 @@ def execute(key):
             status="prepared",
             before=filehash(p),
             time=time.time(),
+            sidecars=music_sidecars.prepare(r.get("sidecars", []), backup.parent),
         )
 
         def journal():
@@ -604,19 +683,6 @@ def execute(key):
                 import music_art
 
                 music_art.edit(tmp, r["art"])
-                cover = r["art"].get("folder")
-                if cover:
-                    if cover not in ("folder.jpg", "cover.jpg"):
-                        raise ValueError("Invalid folder artwork name")
-                    target = dest.parent / cover
-                    image = music_art.pictures(tmp)[-1]["data"]
-                    if target.exists():
-                        if filehash(target) != hashlib.sha256(image).hexdigest():
-                            raise ValueError(
-                                "Folder artwork already exists with different content."
-                            )
-                    else:
-                        r["sidecar"] = dict(path=str(target), data=image)
             if audiohash(tmp) != r["hash"]:
                 raise ValueError("Audio packet integrity check failed")
             if stamp(p) != r["stamp"]:
@@ -637,14 +703,8 @@ def execute(key):
                 with tmp.open("rb") as f:
                     os.fsync(f.fileno())
                 os.replace(tmp, p)
-            if r.get("sidecar"):
-                side = r["sidecar"]
-                target = Path(side["path"])
-                with target.open("xb") as f:
-                    f.write(side["data"])
-                    f.flush()
-                    os.fsync(f.fileno())
-                record["sidecar"] = dict(path=str(target), hash=filehash(target))
+            for side in r.get("sidecars", []):
+                music_sidecars.publish(side)
             record.update(status="completed", after=filehash(dest))
             journal()
             done += 1
@@ -664,6 +724,9 @@ def undo(key):
     p = Path(r["path"])
     dest = Path(r["dest"])
     backup = Path(r["backup"])
+    import music_sidecars
+
+    music_sidecars.check_undo(r.get("sidecars", []))
     if r["status"] == "restored":
         raise ValueError("Already restored")
     if dest.exists() and filehash(dest) not in (r.get("after"), r["before"]):
@@ -676,6 +739,7 @@ def undo(key):
                 if filehash(dest) != r.get("after"):
                     raise ValueError("External changes prevent automatic restoration")
                 dest.unlink()
+            music_sidecars.undo(r.get("sidecars", []))
             r["status"] = "restored"
             with db() as c:
                 c.execute(
@@ -694,6 +758,7 @@ def undo(key):
             dest.unlink(missing_ok=True)
     finally:
         Path(tmp).unlink(missing_ok=True)
+    music_sidecars.undo(r.get("sidecars", []))
     side = r.get("sidecar")
     if (
         side
@@ -721,6 +786,19 @@ def api(d):
             "reassign": music_match.reassign,
             "match_plan": music_match.plan,
         }[a](d)
+    if a in (
+        "art_inventory",
+        "art_prepare",
+        "art_asset",
+        "art_import_url",
+        "lyrics_read",
+        "lyrics_parse",
+        "enrich_plan",
+        "enrichment_report",
+    ):
+        import music_enrich
+
+        return music_enrich.api(d)
     if a == "albums":
         return albums(d)
     if a == "selection":
@@ -759,6 +837,9 @@ def api(d):
             for r in expired:
                 if r["id"] in allowed:
                     Path(r["backup"]).unlink()
+                    for side in r.get("sidecars", []):
+                        if side.get("backup"):
+                            Path(side["backup"]).unlink(missing_ok=True)
                     r["backupExpired"] = True
                     with db() as c:
                         c.execute(

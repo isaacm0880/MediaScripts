@@ -69,7 +69,75 @@ def api(d):
             ),
         )
     if action == "lyrics":
-        return request("https://lrclib.net/api/search", dict(q=d["query"]))
+        params = (
+            dict(q=d["query"])
+            if d.get("query")
+            else {
+                k: d[k] for k in ("artist_name", "track_name", "album_name") if d.get(k)
+            }
+        )
+        if not params.get("q") and not params.get("track_name"):
+            raise ValueError("Enter a title for lyrics search")
+        rows = request("https://lrclib.net/api/search", params)
+        duration = float(d.get("duration") or 0)
+        rows = [
+            dict(
+                row,
+                durationDifference=abs(float(row.get("duration") or 0) - duration)
+                if duration
+                else None,
+            )
+            for row in rows
+        ]
+        return sorted(rows, key=lambda r: r["durationDifference"] or 0)
+    if action == "commons_art":
+        import html, re
+
+        response = request(
+            "https://commons.wikimedia.org/w/api.php",
+            dict(
+                action="query",
+                format="json",
+                generator="search",
+                gsrsearch=d["query"],
+                gsrnamespace=6,
+                gsrlimit=10,
+                prop="imageinfo",
+                iiprop="url|size|mime|extmetadata",
+                iiurlwidth=250,
+            ),
+        )
+        images = []
+        for page in response.get("query", {}).get("pages", {}).values():
+            for image in page.get("imageinfo", []):
+                if image.get("mime") not in (
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/gif",
+                ):
+                    continue
+                ext = image.get("extmetadata", {})
+                clean = lambda name: html.unescape(
+                    re.sub("<[^>]*>", "", ext.get(name, {}).get("value", ""))
+                )
+                images.append(
+                    dict(
+                        title=page["title"],
+                        image=image["url"],
+                        thumbnail=image.get("thumburl"),
+                        width=image.get("width"),
+                        height=image.get("height"),
+                        bytes=image.get("size"),
+                        mime=image.get("mime"),
+                        source="Wikimedia Commons",
+                        sourceUrl=image.get("descriptionurl"),
+                        license=clean("LicenseShortName"),
+                        attribution=clean("Artist"),
+                        types=["Artist / other"],
+                    )
+                )
+        return dict(images=images)
     if action == "fingerprint":
         p = music.track(d["path"])["path"]
         try:
@@ -92,30 +160,78 @@ def api(d):
     raise ValueError("Unknown provider action")
 
 
-def download_art(url):
+def public_url(url):
+    import ipaddress, socket
     from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.port not in (None, 443)
+    ):
+        raise ValueError("Choose a public HTTPS image URL without credentials")
+    try:
+        addresses = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+        if not addresses or any(
+            not ipaddress.ip_address(row[4][0]).is_global for row in addresses
+        ):
+            raise ValueError("Private and local image URLs are not supported")
+    except OSError:
+        raise ValueError("Artwork host unavailable") from None
+    return url
+
+
+def download_art(url, public=False):
+    from urllib.parse import urlparse
+    from urllib.request import HTTPRedirectHandler, build_opener
     import base64
 
+    global last
     host = urlparse(url).hostname or ""
-    if urlparse(url).scheme != "https" or not (
-        host == "coverartarchive.org"
+    if not public and not (
+        host in ("coverartarchive.org", "archive.org", "upload.wikimedia.org")
         or host.endswith(".archive.org")
-        or host == "archive.org"
     ):
-        raise ValueError("Choose a Cover Art Archive image URL")
-    try:
-        with urlopen(
-            Request(
-                url,
-                headers={
-                    "User-Agent": "MediaScripts/0.4 (https://github.com/isaacm0880/MediaScripts)"
-                },
-            ),
-            timeout=30,
-        ) as r:
-            data = r.read(20 * 1024 * 1024 + 1)
-        if len(data) > 20 * 1024 * 1024:
-            raise ValueError("Artwork exceeds 20 MiB")
-        return dict(data=base64.b64encode(data).decode())
-    except Exception:
-        raise ValueError("Artwork download failed") from None
+        raise ValueError("Choose a Cover Art Archive or Wikimedia image URL")
+    public_url(url)
+
+    class Redirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            public_url(newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    cache = music.home() / "image-cache"
+    cache.mkdir(exist_ok=True)
+    path = cache / hashlib.sha256(url.encode()).hexdigest()
+    with lock:
+        if path.exists() and time.time() - path.stat().st_mtime < 86400 * 7:
+            data = path.read_bytes()
+        else:
+            time.sleep(max(0, 1.1 - (time.monotonic() - last)))
+            try:
+                with build_opener(Redirect()).open(
+                    Request(
+                        url,
+                        headers={
+                            "User-Agent": "MediaScripts/0.4 (https://github.com/isaacm0880/MediaScripts)"
+                        },
+                    ),
+                    timeout=30,
+                ) as response:
+                    data = response.read(20 * 1024 * 1024 + 1)
+                if len(data) > 20 * 1024 * 1024:
+                    raise ValueError("Artwork exceeds 20 MiB")
+                import music_art
+
+                music_art.info(data)
+                path.write_bytes(data)
+            except Exception:
+                raise ValueError(
+                    "Artwork download failed; choose a direct raster image URL"
+                ) from None
+            finally:
+                last = time.monotonic()
+    return dict(data=base64.b64encode(data).decode(), source=url)

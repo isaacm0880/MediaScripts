@@ -284,7 +284,7 @@ class Dashboard(BaseHTTPRequestHandler):
                     data = json.loads(self.rfile.read(size))
                     if self.tool == 'music':
                         action=data['action']
-                        if action=='scan':
+                        if action in ('scan','enrichment_scan'):
                             result=jobs().submit('music',data,music.home())
                         elif action=='write':
                             if data.get('confirm') is not True:raise ValueError('Confirm the reviewed plan first.')
@@ -296,7 +296,7 @@ class Dashboard(BaseHTTPRequestHandler):
                             result=studio.api(dict(action='preview',path=source['path'],track=0))
                         elif action=='download_art':
                             result=music_providers.download_art(data['url'])
-                        elif action in ('search','release','artwork','lyrics','fingerprint'):
+                        elif action in ('search','release','artwork','commons_art','lyrics','fingerprint'):
                             result=music_providers.api(data)
                         else:result=music.api(data)
                     elif self.tool == 'queue':

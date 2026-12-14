@@ -2,6 +2,7 @@
 
 ID3_MAP = {
     "lyrics": "USLT",
+    "syncedlyrics": "TXXX:SYNCEDLYRICS",
     "comment": "COMM",
     "originaldate": "TDOR",
     "organization": "TPUB",
@@ -14,6 +15,7 @@ ID3_MAP = {
 MP4_MAP = {
     "bpm": "tmpo",
     "lyrics": "©lyr",
+    "syncedlyrics": "----:com.apple.iTunes:SYNCEDLYRICS",
     "comment": "©cmt",
     "originaldate": "----:com.apple.iTunes:ORIGINALDATE",
     "organization": "----:com.apple.iTunes:LABEL",
