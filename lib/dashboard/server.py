@@ -256,6 +256,11 @@ class Dashboard(BaseHTTPRequestHandler):
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
         if self.tool=="music" and self.command=="GET":
+            if endpoint=='enrich.js':
+                self.send_response(200)
+                self.send_header('Content-Type','text/javascript; charset=utf-8')
+                self.end_headers()
+                return self.wfile.write((HERE/'music_enrich.js').read_bytes())
             return apps['convert'].Handler.send(self,(HERE/'music.html').read_bytes())
         if self.tool=="studio" and self.command=="GET":
             if endpoint: return studio.serve(self,endpoint)

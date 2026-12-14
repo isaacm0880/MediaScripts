@@ -137,3 +137,14 @@ individual indexed artist/date tags disagree. See [the current 4A/4B guide](musi
 No Phase 4C artwork/lyrics/organisation work or Phase 5 work is included. The
 remaining filesystem, provider, artwork, lyrics, settings and hosting limits in
 this historical audit still apply unless explicitly superseded here.
+
+## Phase 4C follow-up
+
+Dedicated artwork and lyrics/timing workspaces, individual multi-image edits,
+original-resolution assets, CAA/Commons discovery, Unicode/enhanced LRC editing,
+interactive timing and reviewable batch enrichment supersede the related
+historical gaps. Sidecars now have explicit collision/replacement review,
+backups and journalled restoration. See [the 4C guide](music-manager-4c.md).
+Native timed-metadata interoperability, session-only drafts/undo, preview-asset
+retention and real filesystem crash semantics remain limited as documented.
+Phase 4D and Phase 5 have not started.

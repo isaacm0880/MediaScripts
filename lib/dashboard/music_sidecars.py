@@ -24,7 +24,7 @@ def data(spec):
 
 
 def plan(dest, specs):
-    import music_art, music_lyrics
+    import music, music_art, music_lyrics
 
     result = []
     for spec in specs:
@@ -74,9 +74,7 @@ def plan(dest, specs):
             dict(
                 path=str(target),
                 before=before,
-                beforeStamp=__import__("music").stamp(target)
-                if before is not None
-                else None,
+                beforeStamp=music.stamp(target) if before is not None else None,
                 after=hashlib.sha256(payload).hexdigest(),
                 **{k: v for k, v in spec.items() if k in ("asset", "text")},
             )

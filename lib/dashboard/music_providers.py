@@ -1,6 +1,8 @@
 """Opt-in provider requests with persistent caching and conservative pacing."""
 
 import hashlib, json, os, time, threading, uuid
+from contextlib import contextmanager
+import fcntl
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import subprocess as sp
@@ -10,6 +12,30 @@ lock = threading.Lock()
 last = 0
 
 
+@contextmanager
+def provider_guard():
+    with lock, (music.home() / "provider.lock").open("a+") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield handle
+
+
+def finished(handle):
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(time.time()))
+    handle.flush()
+
+
+def pace(handle):
+    handle.seek(0)
+    try:
+        previous = float(handle.read() or 0)
+    except ValueError:
+        previous = 0
+    time.sleep(max(0, min(1.1, 1.1 - (time.time() - previous))))
+    finished(handle)
+
+
 def request(base, params=None):
     global last
     url = base + ("?" + urlencode(params) if params else "")
@@ -17,10 +43,10 @@ def request(base, params=None):
     cache = music.home() / "cache"
     cache.mkdir(exist_ok=True)
     path = cache / key
-    with lock:
+    with provider_guard() as guard:
         if path.exists() and time.time() - path.stat().st_mtime < 86400 * 7:
             return json.loads(path.read_text())
-        time.sleep(max(0, 1.1 - (time.monotonic() - last)))
+        pace(guard)
         try:
             with urlopen(
                 Request(
@@ -41,6 +67,7 @@ def request(base, params=None):
             ) from None
         finally:
             last = time.monotonic()
+            finished(guard)
 
 
 def api(d):
@@ -206,11 +233,11 @@ def download_art(url, public=False):
     cache = music.home() / "image-cache"
     cache.mkdir(exist_ok=True)
     path = cache / hashlib.sha256(url.encode()).hexdigest()
-    with lock:
+    with provider_guard() as guard:
         if path.exists() and time.time() - path.stat().st_mtime < 86400 * 7:
             data = path.read_bytes()
         else:
-            time.sleep(max(0, 1.1 - (time.monotonic() - last)))
+            pace(guard)
             try:
                 with build_opener(Redirect()).open(
                     Request(
@@ -234,4 +261,5 @@ def download_art(url, public=False):
                 ) from None
             finally:
                 last = time.monotonic()
+                finished(guard)
     return dict(data=base64.b64encode(data).decode(), source=url)

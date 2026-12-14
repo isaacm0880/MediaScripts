@@ -181,7 +181,16 @@ def prepare(request):
             sp.run(cmd, capture_output=True, check=True)
             data = out.read_bytes()
     result = store(data)
-    return dict(**result, src=data_url(data, result["mime"]))
+    return dict(**result, src=data_url(thumbnail_bytes(data), "image/png"))
+
+
+def thumbnail_bytes(data):
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        return sp.check_output(
+            ["magick", f.name + "[0]", "-thumbnail", "250x250>", "png:-"]
+        )
 
 
 def view(path, thumbnail=False):
@@ -191,13 +200,8 @@ def view(path, thumbnail=False):
         data = pic["data"]
         mime = pic["mime"]
         if thumbnail:
-            with tempfile.NamedTemporaryFile() as f:
-                f.write(data)
-                f.flush()
-                data = sp.check_output(
-                    ["magick", f.name + "[0]", "-thumbnail", "250x250>", "png:-"]
-                )
-                mime = "image/png"
+            data = thumbnail_bytes(data)
+            mime = "image/png"
         out.append(
             dict(
                 **meta,
@@ -232,6 +236,7 @@ def resolve(pics, request):
             data = asset(op["asset"])
             meta = info(data)
             pic = dict(
+                id=op.get("newId", "new:" + op["asset"] + ":" + str(len(pics))),
                 data=data,
                 mime=meta["mime"],
                 type=int(op.get("type", 3)),
@@ -260,6 +265,8 @@ def resolve(pics, request):
         if kind == "remove":
             pics.pop(index)
         elif kind == "replace":
+            if "type" not in op:
+                pic["type"] = pics[index]["type"]
             pic["description"] = pic["description"] or pics[index].get(
                 "description", ""
             )
@@ -303,6 +310,10 @@ def edit(path, request):
                 )
             )
     elif isinstance(raw.tags, MP4Tags):
+        if any(pic["type"] != 3 for pic in pics):
+            raise ValueError(
+                "M4A cannot store picture type labels; choose Front cover or edit individual cover images"
+            )
         if any(p["mime"] not in ("image/jpeg", "image/png") for p in pics):
             raise ValueError(
                 "M4A embeds JPEG/PNG only; convert the preview before staging"

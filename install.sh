@@ -29,13 +29,13 @@ mkdir -p -- "$service_dir" "$app_dir"
 stamp=$(date +%Y%m%d-%H%M%S)
 backup="$prefix/.install-backups/$stamp"
 # Backup only paths we manage, without deleting unrelated user files.
-for rel in lib/media_settings.py bin/media-tools-web lib/dashboard/mask.py lib/dashboard/images.py lib/dashboard/music_tags.py lib/dashboard/music_match.py lib/dashboard/music_art.py lib/dashboard/music.py lib/dashboard/music_providers.py lib/dashboard/music.html lib/dashboard/studio.py lib/dashboard/studio.html lib/dashboard/audio.py lib/dashboard/system_info.py lib/dashboard/jobs.py lib/dashboard/worker.py lib/dashboard/server.py lib/dashboard/index.html bin/resolve-convert-web lib/frameconvert/resolve_options.py bin/framecut lib/framecut/local-ui.py lib/framecut/local-ui.html bin/frameconvert lib/frameconvert/convert.py lib/frameconvert/index.html bin/image-to-png bin/resolve-convert bin/video-remove-borders bin/image-remove-borders bin/audio-extract-cover bin/audio-extract-square-cover bin/resolve-keyboard-fix bin/resolve-discord-presence lib/resolve_presence.py lib/common.sh lib/run-tests.sh README.md; do
+for rel in lib/media_settings.py bin/media-tools-web lib/dashboard/mask.py lib/dashboard/images.py lib/dashboard/music_tags.py lib/dashboard/music_match.py lib/dashboard/music_lyrics.py lib/dashboard/music_sidecars.py lib/dashboard/music_enrich.py lib/dashboard/music_enrich.js lib/dashboard/music_art.py lib/dashboard/music.py lib/dashboard/music_providers.py lib/dashboard/music.html lib/dashboard/studio.py lib/dashboard/studio.html lib/dashboard/audio.py lib/dashboard/system_info.py lib/dashboard/jobs.py lib/dashboard/worker.py lib/dashboard/server.py lib/dashboard/index.html bin/resolve-convert-web lib/frameconvert/resolve_options.py bin/framecut lib/framecut/local-ui.py lib/framecut/local-ui.html bin/frameconvert lib/frameconvert/convert.py lib/frameconvert/index.html bin/image-to-png bin/resolve-convert bin/video-remove-borders bin/image-remove-borders bin/audio-extract-cover bin/audio-extract-square-cover bin/resolve-keyboard-fix bin/resolve-discord-presence lib/resolve_presence.py lib/common.sh lib/run-tests.sh README.md docs/phase-4-review.md docs/music-manager-4ab.md docs/music-manager-4c.md; do
   if [[ -e "$prefix/$rel" ]]; then
     mkdir -p -- "$backup/$(dirname "$rel")"
     cp -a -- "$prefix/$rel" "$backup/$rel"
   fi
 done
-for dir in bin lib; do
+for dir in bin lib docs; do
   mkdir -p -- "$prefix/$dir"
   cp -a -- "$src/$dir/." "$prefix/$dir/"
 done

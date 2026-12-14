@@ -540,6 +540,12 @@ def plan(d):
             row["art"] = art_cache[cache_key]
             resolved = music_art.resolve(music_art.pictures(row["path"]), row["art"])
             if Path(row["path"]).suffix.lower() == ".m4a" and any(
+                pic["type"] != 3 for pic in resolved
+            ):
+                raise ValueError(
+                    "M4A cannot store picture type labels; choose Front cover or edit individual cover images"
+                )
+            if Path(row["path"]).suffix.lower() == ".m4a" and any(
                 pic["mime"] not in ("image/jpeg", "image/png") for pic in resolved
             ):
                 raise ValueError(
@@ -628,6 +634,10 @@ def execute(key):
         dest = Path(r["dest"])
         if stamp(p) != r["stamp"]:
             raise ValueError("External modification " + str(p))
+        if r.get("art", {}).get("folder") and "operations" not in r["art"]:
+            raise ValueError(
+                "Artwork export plan predates sidecar journalling. Review a new plan before writing."
+            )
         locks_now = set(settings().get("locks", []))
         if "lyrics" in locks_now:
             locks_now.update(("syncedlyrics", "instrumental"))
@@ -727,6 +737,8 @@ def undo(key):
     import music_sidecars
 
     music_sidecars.check_undo(r.get("sidecars", []))
+    if p.is_symlink() or dest.is_symlink():
+        raise ValueError("External symlink prevents automatic restoration")
     if r["status"] == "restored":
         raise ValueError("Already restored")
     if dest.exists() and filehash(dest) not in (r.get("after"), r["before"]):
@@ -787,6 +799,9 @@ def api(d):
             "match_plan": music_match.plan,
         }[a](d)
     if a in (
+        "enrich_stage",
+        "album_selection",
+        "art_project",
         "art_inventory",
         "art_prepare",
         "art_asset",
@@ -795,6 +810,7 @@ def api(d):
         "lyrics_parse",
         "enrich_plan",
         "enrichment_report",
+        "enrichment_reports",
     ):
         import music_enrich
 

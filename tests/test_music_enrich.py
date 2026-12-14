@@ -70,7 +70,11 @@ class Enrichment(unittest.TestCase):
                     p,
                     dict(
                         operations=[
-                            dict(op="add", asset=a["asset"], type=t)
+                            dict(
+                                op="add",
+                                asset=a["asset"],
+                                type=3 if ext == "m4a" else t,
+                            )
                             for a, t in ((front, 3), (back, 4), (book, 5))
                         ]
                     ),
@@ -124,6 +128,34 @@ class Enrichment(unittest.TestCase):
             (crop["width"], crop["height"], crop["format"]), (250, 250, "JPEG")
         )
         self.assertEqual(art.info(art.asset(image["asset"]))["width"], 1300)
+
+        pattern = self.root / "pattern.png"
+        sp.run(
+            [
+                "magick",
+                "-size",
+                "800x400",
+                "xc:red",
+                "-fill",
+                "blue",
+                "-draw",
+                "rectangle 400,0 799,399",
+                pattern,
+            ],
+            check=True,
+        )
+        source = art.store(pattern.read_bytes())
+        colors = []
+        for x in (0, 1):
+            cropped = art.prepare(
+                dict(asset=source["asset"], crop=dict(x=x, y=0, zoom=1), format="png")
+            )
+            file = self.root / f"crop-{x}.png"
+            file.write_bytes(art.asset(cropped["asset"]))
+            colors.append(
+                sp.check_output(["magick", file, "-format", "%[pixel:p{0,0}]", "info:"])
+            )
+        self.assertNotEqual(*colors)
 
     def test_unicode_enhanced_lrc_and_parser_validation(self):
         raw = "[ar:日本語 الفنان]\n[offset:100]\n[00:01.000]<00:01.000>你好 <00:01.500>世界\n[00:02.000]مرحبا 🌍"
@@ -392,3 +424,96 @@ class Enrichment(unittest.TestCase):
             provider.public_url("https://127.0.0.1/image.jpg")
         with self.assertRaises(ValueError):
             provider.public_url("file:///tmp/image.jpg")
+
+    def test_native_sylt_is_read_and_preserved(self):
+        from mutagen.id3 import ID3, SYLT
+
+        p = self.tone("mp3")
+        raw = ID3(p)
+        raw.add(
+            SYLT(
+                encoding=3,
+                lang="jpn",
+                format=2,
+                type=1,
+                desc="Original",
+                text=[("日本語", 200), ("مرحبا", 700)],
+            )
+        )
+        raw.save(p)
+        self.assertIn("[00:00.200]日本語", lyrics.read(p)["synced"])
+        old = ID3(p).getall("SYLT")[0]
+        music.scan(self.root)
+        plan = music.plan(
+            dict(paths=[str(p)], changes={"syncedlyrics": ["[00:01]New 日本語"]})
+        )
+        music.execute(plan["id"])
+        new = ID3(p).getall("SYLT")[0]
+        self.assertEqual((new.lang, new.desc, new.text), (old.lang, old.desc, old.text))
+        self.assertEqual(lyrics.read(p)["synced"], "[00:01]New 日本語")
+
+    def test_sidecar_stamp_and_changed_locks_block_writes(self):
+        p = self.tone()
+        music.scan(self.root)
+        target = self.root / "existing.lrc"
+        target.write_text("[00:00]old")
+        specs = {str(p): [dict(name=target.name, text="[00:01]new", overwrite=True)]}
+        plan = music.plan(
+            dict(paths=[str(p)], changes={"title": ["New"]}, sidecars=specs)
+        )
+        original = music.filehash(p)
+        stat = target.stat()
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        with self.assertRaisesRegex(ValueError, "externally changed"):
+            music.execute(plan["id"])
+        self.assertEqual(music.filehash(p), original)
+        image = self.image("source")
+        plan = music.plan(
+            dict(
+                paths=[str(p)],
+                changes={},
+                sidecars={str(p): [dict(name="new.png", asset=image["asset"])]},
+            )
+        )
+        music.settings({"locks": ["artwork"]})
+        with self.assertRaisesRegex(ValueError, "locks changed"):
+            music.execute(plan["id"])
+        self.assertFalse((self.root / "new.png").exists())
+
+        music.settings({"locks": []})
+        old = music.plan(dict(paths=[str(p)], changes={"title": ["Legacy"]}))
+        import json
+
+        with music.db() as c:
+            row = c.execute(
+                "SELECT record FROM plans WHERE id=?", (old["id"],)
+            ).fetchone()
+            record = json.loads(row[0])
+            record[0]["art"] = dict(data="", folder="folder.jpg")
+            c.execute(
+                "UPDATE plans SET record=? WHERE id=?", (json.dumps(record), old["id"])
+            )
+        with self.assertRaisesRegex(ValueError, "predates sidecar journalling"):
+            music.execute(old["id"])
+        self.assertEqual(music.filehash(p), original)
+        self.assertFalse((self.root / "folder.jpg").exists())
+
+    def test_provider_pacing_is_shared_between_processes(self):
+        code = "import music_providers as p,time;exec('with p.provider_guard() as guard:\\n p.pace(guard)\\n print(time.monotonic(),flush=True)\\n p.finished(guard)')"
+        env = dict(os.environ, PYTHONPATH=str(Path(music.__file__).parent))
+        workers = [
+            sp.Popen(
+                [sys.executable, "-c", code],
+                stdout=sp.PIPE,
+                stderr=sp.PIPE,
+                env=env,
+                text=True,
+            )
+            for _ in range(2)
+        ]
+        times = []
+        for worker in workers:
+            out, err = worker.communicate(timeout=10)
+            self.assertEqual(worker.returncode, 0, err)
+            times.append(float(out))
+        self.assertGreaterEqual(abs(times[1] - times[0]), 1.0)

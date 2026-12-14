@@ -40,7 +40,9 @@ def parse(text):
                 break
             leading.append(m)
             end = m.end()
-        if line.startswith("[") and not leading:
+        if not leading and (
+            re.match(r"^\[[-\d]", line) or re.match(r"^\[[A-Za-z]+:", line)
+        ):
             errors.append(f"Line {source}: invalid timestamp or metadata")
         if re.search(r"<\d[^>]*>", line) and len(WORD.findall(line)) != len(
             re.findall(r"<\d[^>]*>", line)
@@ -69,7 +71,14 @@ def parse(text):
                 errors.append(f"Line {source}: word begins before the line")
         for time in times:
             rows.append(
-                dict(time=time, text=plain, content=body, words=words, source=source)
+                dict(
+                    time=time,
+                    text=plain,
+                    content=body,
+                    prefix=body[: tokens[0].start()] if tokens else "",
+                    words=words,
+                    source=source,
+                )
             )
     for row in rows:
         if row["time"] is not None:

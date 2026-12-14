@@ -18,8 +18,10 @@ def checked(paths):
     return records
 
 
-def inventory(paths):
-    records = checked(paths)
+def inventory(paths, offset=0):
+    unique = list(dict.fromkeys(paths))
+    total = len(unique)
+    records = checked(unique[max(0, int(offset)) : max(0, int(offset)) + 50])
     tracks = []
     gallery = {}
     folders = set()
@@ -58,7 +60,8 @@ def inventory(paths):
                         type=3,
                         source="Folder image: " + str(path),
                         src=music_art.data_url(
-                            music_art.asset(meta["asset"]), meta["mime"]
+                            music_art.thumbnail_bytes(music_art.asset(meta["asset"])),
+                            "image/png",
                         ),
                         locations=[],
                     )
@@ -66,6 +69,7 @@ def inventory(paths):
                 continue
     return dict(
         tracks=tracks,
+        total=total,
         gallery=list(gallery.values()),
         limitations="M4A stores ordered JPEG/PNG covers without picture-type labels. Other tested formats preserve picture types and order.",
     )
@@ -152,6 +156,7 @@ def scan(paths, report=lambda _: None, online=False, low=500):
     rows = checked(paths)
     result = []
     images_cache = {}
+    folder_cache = {}
     albums = {}
     online_art = {}
     with music.db() as c:
@@ -168,7 +173,11 @@ def scan(paths, report=lambda _: None, online=False, low=500):
             digest = pic["id"].split("@")[0]
             if digest not in images_cache:
                 images_cache[digest] = music_art.info(pic["data"])
-            images.append(dict(hash=digest, type=pic["type"], **images_cache[digest]))
+            images.append(
+                dict(
+                    hash=digest, id=pic["id"], type=pic["type"], **images_cache[digest]
+                )
+            )
         lyrics = music_lyrics.read(row["path"])
         if not images:
             issues.append("missing_artwork")
@@ -208,6 +217,67 @@ def scan(paths, report=lambda _: None, online=False, low=500):
             suggestions=[],
             errors=[],
         )
+        seen = set()
+        for image in images:
+            if image["hash"] in seen:
+                item["suggestions"].append(
+                    dict(
+                        kind="art_operation",
+                        id=image["id"],
+                        source="Duplicate embedded image",
+                        note="Remove this duplicate occurrence; keep the first image",
+                    )
+                )
+            seen.add(image["hash"])
+        if lyrics["sidecar"] and not lyrics["synced"]:
+            parsed = music_lyrics.parse(lyrics["sidecar"])
+            item["suggestions"].append(
+                dict(
+                    kind="lyrics",
+                    source="Local .lrc sidecar",
+                    plainLyrics="\n".join(line["text"] for line in parsed["lines"]),
+                    syncedLyrics=lyrics["sidecar"] if parsed["timed"] else None,
+                    instrumental=False,
+                )
+            )
+        folder = Path(row["path"]).parent
+        if folder not in folder_cache:
+            folder_cache[folder] = []
+            for name in (
+                "folder.jpg",
+                "cover.jpg",
+                "front.jpg",
+                "folder.png",
+                "cover.png",
+                "front.png",
+            ):
+                path = folder / name
+                if (
+                    path.is_file()
+                    and not path.is_symlink()
+                    and path.stat().st_size <= music_art.LIMIT
+                ):
+                    try:
+                        folder_cache[folder].append(
+                            dict(
+                                kind="artwork",
+                                type=3,
+                                source="Folder image: " + str(path),
+                                **music_art.store(path.read_bytes()),
+                            )
+                        )
+                    except (ValueError, OSError):
+                        pass
+        for candidate in folder_cache[folder]:
+            if not images or min(candidate["width"], candidate["height"]) > max(
+                min(i["width"], i["height"]) for i in images
+            ):
+                item["suggestions"].append(
+                    dict(
+                        candidate,
+                        note="Local artwork candidate; inspect before embedding",
+                    )
+                )
         if online:
             if any(
                 issue in issues
@@ -245,6 +315,46 @@ def scan(paths, report=lambda _: None, online=False, low=500):
         if len({signature for _, signature in members}) > 1:
             for i, _ in members:
                 result[i]["issues"].append("inconsistent_album_artwork")
+    for members in albums.values():
+        if len({signature for _, signature in members}) <= 1:
+            continue
+        variants = {}
+        for index, _ in members:
+            for image in result[index]["images"]:
+                if image["type"] == 3:
+                    variants.setdefault(image["hash"], (image, result[index]["path"]))
+        for index, _ in members:
+            item = result[index]
+            existing = {image["hash"] for image in item["images"]}
+            for digest, (image, source) in variants.items():
+                if digest not in existing:
+                    item["suggestions"].append(
+                        dict(
+                            kind="artwork",
+                            asset=music_art.store(
+                                next(
+                                    pic["data"]
+                                    for pic in music_art.pictures(source)
+                                    if pic["id"].split("@")[0] == digest
+                                )
+                            )["asset"],
+                            width=image["width"],
+                            height=image["height"],
+                            type=3,
+                            source="Album image: " + source,
+                            note="Album consistency option; verify the image and edition",
+                        )
+                    )
+            if online and not any(
+                s.get("source") == "Cover Art Archive" for s in item["suggestions"]
+            ):
+                try:
+                    identity = keys[item["path"]]
+                    if identity not in online_art:
+                        online_art[identity] = artwork_suggestions(item)
+                    item["suggestions"].extend(online_art[identity])
+                except ValueError as exc:
+                    item["errors"].append(str(exc))
     key = uuid.uuid4().hex
     with music.db() as c:
         c.execute("INSERT INTO enrichments VALUES (?,?)", (key, json.dumps(result)))
@@ -258,7 +368,45 @@ def scan(paths, report=lambda _: None, online=False, low=500):
 def api(d):
     action = d["action"]
     if action == "art_inventory":
-        return inventory(d["paths"])
+        return inventory(d["paths"], d.get("offset", 0))
+    if action == "enrich_stage":
+        return dict(
+            items=[
+                dict(
+                    path=row["path"],
+                    stamp=row["stamp"],
+                    **{k: d[k] for k in ("changes", "art", "sidecars") if k in d},
+                )
+                for row in checked(d["paths"])
+            ]
+        )
+    if action == "album_selection":
+        checked([d["path"]])
+        with music.db() as c:
+            identity = c.execute(
+                "SELECT " + music.ALBUM_KEY + " FROM tracks WHERE path=?", (d["path"],)
+            ).fetchone()[0]
+        return music.selection(dict(query=dict(album=identity)))
+    if action == "art_project":
+        checked([d["path"]])
+        projected = music_art.resolve(
+            music_art.pictures(d["path"]), dict(operations=d.get("operations", []))
+        )
+        result = []
+        for pic in projected:
+            meta = music_art.store(pic["data"])
+            result.append(
+                dict(
+                    **meta,
+                    id=pic.get("id", ""),
+                    type=pic["type"],
+                    source="Staged preview",
+                    src=music_art.data_url(
+                        music_art.thumbnail_bytes(pic["data"]), "image/png"
+                    ),
+                )
+            )
+        return dict(images=result)
     if action == "art_prepare":
         return music_art.prepare(d)
     if action == "art_asset":
@@ -278,6 +426,16 @@ def api(d):
         return music_lyrics.parse(d["text"])
     if action == "enrich_plan":
         return plan(d)
+    if action == "enrichment_reports":
+        with music.db() as c:
+            return dict(
+                rows=[
+                    dict(row)
+                    for row in c.execute(
+                        "SELECT id,json_array_length(record) AS count FROM enrichments ORDER BY rowid DESC LIMIT 20"
+                    )
+                ]
+            )
     if action == "enrichment_report":
         with music.db() as c:
             row = c.execute(

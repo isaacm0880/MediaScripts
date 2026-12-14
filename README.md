@@ -524,10 +524,34 @@ uses Python named groups, for example `(?P<artist>.+) - (?P<title>.+)`, on one
 selected filename at a time. Preview and review the extracted fields before
 writing. Presets store reusable templates.
 
-Artwork accepts local drops, replacement, removal or additional pictures.
-Choose picture type, maximum dimensions and JPEG quality. M4A covers have no
-picture-type distinction. Existing pictures remain unless replacement or
-removal is explicitly staged. Folder images are created only at unused names.
+**Artwork** opens a dedicated gallery and staged-image workspace. Inspect
+embedded/folder artwork, compare replacements, zoom originals, and reorder,
+replace, remove or extract individual images. Import through drops, clipboard,
+local files or direct public HTTPS URLs. Optional CAA and Wikimedia Commons
+discovery reuse cached/paced requests. Crop framing, size, compression and
+format are configurable; untouched bytes/resolution are preserved by default.
+Export folder.jpg, cover.jpg or custom names. Existing sidecars require
+explicit backed-up replacement. M4A stores ordered JPEG/PNG covers without
+type labels; unsupported type/format choices are rejected.
+
+**Lyrics & timing** provides plain/LRC editors, Unicode TXT/LRC import/export,
+embedded/sidecar sources and optional structured LRCLIB candidate comparison.
+Use the shared audio preview/waveform to drag line markers, seek/follow lyrics,
+timestamp-and-advance with a configurable shortcut (default F8), change offsets
+and playback speed, loop lines and undo/redo. Invalid timestamps block saving.
+Enhanced-LRC words are preserved, highlighted and seekable. Native ID3 SYLT is
+read/preserved; synced writes use portable LRC tags or .lrc sidecars.
+
+**Batch enrichment** queues read-only checks for missing/low/duplicate or
+inconsistent artwork and missing plain/synchronised lyrics. Scan selected
+tracks, a complete album or the entire indexed library. Local proposals work
+offline; online candidates are opt-in. Reopen saved reports, stage individual
+improvements and select drafts in **Review staged enrichment**. Only reviewed
+**Confirm write** changes files. Sidecar backups/restoration share the existing
+journal and refuse external modifications.
+
+See [Music Manager 4C](docs/music-manager-4c.md) for workflows, syntax, format
+limits, storage/recovery details and manual acceptance tests.
 
 **Find metadata** explicitly contacts MusicBrainz. Search relevance is shown
 with each candidate. **Compare** aligns tracks one to one using title, track
@@ -559,8 +583,8 @@ text leaves the machine only when requested. Fingerprinting sends a derived
 fingerprint and duration to AcoustID. Set `MEDIA_ACOUSTID_CLIENT` and, when
 required, `MEDIA_ACOUSTID_USER` in the server environment. Credentials stay out
 of browser storage and job history. Provider failures leave manual editing
-available. Artwork resolution defaults to 500 pixels and can be changed in
-settings. `scanMinutes` enables periodic queued scans when set to at least 1.
+available. The legacy release-search thumbnail preference defaults to 500 pixels and
+can be changed in settings. Artwork Manager imports retain original resolution. `scanMinutes` enables periodic queued scans when set to at least 1.
 
 Music Manager is currently a single-user loopback workspace. Authenticated
 hosting and user isolation remain part of the later hosting phase. Native NAS

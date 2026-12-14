@@ -5,6 +5,9 @@
     content="width=device-width,initial-scale=1"
   /><title>Music Manager</title>
   <style>
+    [hidden] {
+      display: none !important;
+    }
     * {
       box-sizing: border-box;
     }
@@ -239,6 +242,9 @@
         ><button id="selectMatching">Select all matching</button
         ><button id="clear">Clear</button><button id="play">Play</button
         ><button id="covers">Artwork</button
+        ><button id="lyricManager">Lyrics & timing</button
+        ><button id="enrichment">Batch enrichment</button
+        ><button id="enrichReview">Review staged enrichment</button
         ><button id="refresh">Refresh</button
         ><button id="identify">Find metadata</button
         ><span id="selection"></span>
@@ -617,7 +623,7 @@
         apply = el("input"),
         lock = el("input"),
         input = el(
-          key === "lyrics" || key === "comment" ? "textarea" : "input",
+          ["lyrics","syncedlyrics","comment"].includes(key) ? "textarea" : "input",
         );
       apply.type = lock.type = "checkbox";
       lock.checked = (config.locks || []).includes(key);
@@ -745,7 +751,7 @@
             node.append(
               el(
                 "pre",
-                r.rows.map((x) => x.backup).join("\n") || "No expired backups",
+                r.rows.flatMap((x) => [x.backup, ...(x.sidecars || []).map((s) => s.backup).filter(Boolean)]).join("\n") || "No expired backups",
               ),
               button("Delete these expired backups", async () => {
                 if (
@@ -899,6 +905,17 @@
         offset += grid ? 60 : 200;
         await load();
       });
+    function paintMusicWave(canvas, peaks) {
+      canvas.width = 900;
+      canvas.height = 65;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#91dcae";
+      for (let x = 0; x < 900; x++) {
+        const h =
+          ((peaks[Math.floor((x * peaks.length) / 900)] || 0) / 32768) * 32;
+        ctx.fillRect(x, 32 - h, 1, 2 * h);
+      }
+    }
     async function play(r) {
       current = r;
       const old = token;
@@ -906,18 +923,10 @@
       token = p.token;
       $("player").src = "/studio/" + token;
       $("now").textContent = (r.tags.title || [r.path]).join(" / ");
-      const canvas = $("wave");
-      canvas.width = 900;
-      canvas.height = 65;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#91dcae";
-      for (let x = 0; x < 900; x++) {
-        const h =
-          ((p.peaks[Math.floor((x * p.peaks.length) / 900)] || 0) / 32768) * 32;
-        ctx.fillRect(x, 32 - h, 1, 2 * h);
-      }
+      paintMusicWave($("wave"), p.peaks);
       if (old) parent.request("studio", { action: "release", token: old });
       await $("player").play();
+      return p;
     }
     $("play").onclick = () =>
       work(async () =>
@@ -927,11 +936,11 @@
       if (current) parent.sendTo("studio", current.path);
     };
     $("player").ontimeupdate = () => {
-      const text = current?.tags.lyrics?.join("\n") || "";
+      const text = (current?.tags.syncedlyrics || current?.tags.lyrics)?.join("\n") || "";
       let line = "";
       for (const l of text.split("\n")) {
         const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
-        if (m && +m[1] * 60 + +m[2] <= $("player").currentTime) line = m[3];
+        if (m && +m[1] * 60 + +m[2] <= $("player").currentTime) line = m[3].replace(/<\d+:[0-5]\d(?:\.\d+)?>/g,"");
       }
       $("lyric").textContent = line;
     };
@@ -1395,117 +1404,6 @@
       };
     let stagedArt = null;
     $("refresh").onclick = () => work(load);
-    $("covers").onclick = () =>
-      work(async () => {
-        const path = chosen()[0],
-          body = el("div"),
-          images = (await call("covers", { path })).images;
-        for (const pic of images) {
-          const img = el("img");
-          img.src = pic.src;
-          img.style.width = "160px";
-          const a = el("a", "Extract artwork");
-          a.href = pic.src;
-          a.download = "cover.jpg";
-          body.append(
-            img,
-            el(
-              "p",
-              pic.dimensions +
-                " · " +
-                pic.mime +
-                " · " +
-                pic.bytes +
-                " bytes · type " +
-                pic.type,
-            ),
-            a,
-          );
-        }
-        const input = el("input");
-        input.type = "file";
-        input.accept = "image/*";
-        const width = el("input");
-        width.type = "number";
-        width.value = "2000";
-        const quality = el("input");
-        quality.type = "number";
-        quality.value = "90";
-        const type = el("select");
-        for (const [v, n] of [
-          [3, "Front"],
-          [4, "Back"],
-          [6, "Disc"],
-          [0, "Other"],
-        ])
-          type.add(new Option(n, v));
-        const folder = el("select");
-        folder.add(new Option("No folder image", ""));
-        folder.add(new Option("Create folder.jpg", "folder.jpg"));
-        folder.add(new Option("Create cover.jpg", "cover.jpg"));
-        const replace = el("input");
-        replace.type = "checkbox";
-        const label = el("label", "Replace existing artwork");
-        label.prepend(replace);
-        const preview = el("img");
-        preview.style.maxWidth = "250px";
-        function chosenFile(f) {
-          if (f.size > 20 * 1024 * 1024)
-            throw Error("Maximum artwork size 20 MiB");
-          const reader = new FileReader();
-          reader.onload = () => {
-            stagedArt = {
-              data: reader.result.split(",")[1],
-              width: width.value,
-              quality: quality.value,
-              type: +type.value,
-              folder: folder.value,
-              replace: replace.checked,
-            };
-            preview.src = reader.result;
-          };
-          reader.readAsDataURL(f);
-        }
-        input.onchange = () => chosenFile(input.files[0]);
-        body.ondragover = (e) => e.preventDefault();
-        body.ondrop = (e) => {
-          e.preventDefault();
-          work(() => chosenFile(e.dataTransfer.files[0]));
-        };
-        body.append(
-          el(
-            "p",
-            "Drop a local image or browse. Existing artwork stays unless Replace is checked. M4A supports front covers without picture type distinctions.",
-          ),
-          input,
-          preview,
-          el("label", "Maximum pixels"),
-          width,
-          el("label", "JPEG quality"),
-          quality,
-          type,
-          folder,
-          label,
-          button("Stage artwork for selection", async () => {
-            if (!stagedArt) throw Error("Choose an image");
-            Object.assign(stagedArt, {
-              width: width.value,
-              quality: quality.value,
-              type: +type.value,
-              folder: folder.value,
-              replace: replace.checked,
-            });
-            $("dialog").close();
-            say("Artwork staged. Review changes to apply to the selection.");
-          }),
-          button("Stage removal of all artwork", async () => {
-            stagedArt = { remove: true, replace: true };
-            $("dialog").close();
-            say("Removal staged. Review changes before writing.");
-          }),
-        );
-        modal("Artwork", body);
-      });
     window.acceptFile = (path) =>
       work(async () => {
         await scanPath(path.split("/").slice(0, -1).join("/"));
@@ -1529,4 +1427,5 @@
       await load();
     });
   </script>
+  <script src="/music/enrich.js"></script>
 </html>
