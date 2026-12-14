@@ -139,7 +139,14 @@ resolve-convert --prefer-lang eng,jpn --subs sidecar -o ~/Videos/out --audio-onl
 | `--both` | Convert to DNxHR | Convert non-PCM to PCM |
 | `--analyze` | No changes | No changes |
 
-Running without a mode opens an interactive menu. The plan is displayed before conversion, and the confirmation **defaults to Yes**: `[Y/n/q]` (Enter to continue, `n` to cancel, `q` to quit). The `--yes` flag skips the CLI confirmation.
+Running without a mode opens an interactive menu. The plan is displayed before conversion, and the confirmation **defaults to Yes**: `[Y/n/q]` (Enter to continue, `n` to cancel, `q` to quit). The `--yes` flag skips confirmation with an explicit CLI mode.
+
+When you select several files in Dolphin or pass multiple paths without a
+mode, confirm the first plan, then answer **Apply these same settings to the
+remaining videos? [Y/n]**. Enter reuses the mode without further confirmation.
+Each file is still checked separately. Auto container selection uses MKV if
+MOV cannot hold a copied stream. An explicit MKV choice carries over.
+Answer `n` to choose and confirm each remaining file individually.
 
 The default container is MOV; if a copied stream is incompatible with MOV, the tool can offer MKV rather than silently re-encoding the stream. Text subtitles can be exported as SRT sidecars. Input files are not overwritten; output names are made unique.
 

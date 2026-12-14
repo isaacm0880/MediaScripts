@@ -51,8 +51,9 @@ Options (default in brackets):
       --pause         wait for Enter before the terminal closes
   -h, --help          --version
 
-With several files, each file is shown, asked about and confirmed separately; after
-choosing a mode in the menu you may apply it to all remaining files.
+After confirming the first interactive plan, press Enter to reuse the settings
+without further prompts, or choose n to configure each remaining file.
+Each file is validated separately. Auto container mode can fall back to MKV.
 
 Exit status: 0 all fine, 1 at least one failure, 2 usage error / missing dependency
 / cannot ask a question without a terminal.
@@ -93,7 +94,7 @@ mt_load_config resolve-convert "${CFG_VARS[@]}"
 : "${CFR_RATE:=}"
 
 DRY=0; PICK=0; YES=0
-MODE=""; MODE_ALL=""; MODE_FROM_CLI=0
+MODE=""; MODE_ALL=""; MODE_FROM_CLI=0; REUSE_ASKED=0
 FILES=()
 
 while (($#)); do
@@ -416,12 +417,7 @@ process_file() {
     break
   done
 
-  # offer to reuse a menu choice for the remaining files
-  local left=$((FILE_TOTAL - FILE_NO)) ans
-  if [[ -z $MODE && -z $MODE_ALL ]] && ((left > 0)); then
-    read -r -p "Apply '$mode' to all $left remaining file(s) without asking again? [y/N] " ans || ans=n
-    [[ ${ans,,} == y || ${ans,,} == yes ]] && MODE_ALL=$mode
-  fi
+  local ans selected_mkv=0
 
   # ---- apply the chosen mode -------------------------------------------------
   for i in "${MT_VID[@]}"; do
@@ -484,10 +480,13 @@ process_file() {
     if [[ $CONTAINER == mov ]]; then
       mt_err "You forced --container mov, so I cannot keep those streams unchanged. Use --container mkv, or choose a mode that converts them."; return 1
     fi
-    if ((INTERACTIVE)); then
+    if [[ -n $MODE_ALL ]]; then
+      mt_info "  Batch auto container: using MKV to preserve copied streams."
+      outext=mkv
+    elif ((INTERACTIVE)); then
       printf '  1) Use MKV instead (streams stay unchanged)\n  2) Cancel this file\n'
       read -r -p 'Choose [1-2]: ' ans || ans=2
-      if [[ $ans == 1 ]]; then outext=mkv; else mt_info "Cancelled - nothing written."; return 3; fi
+      if [[ $ans == 1 ]]; then outext=mkv; selected_mkv=1; else mt_info "Cancelled - nothing written."; return 3; fi
     else
       mt_err "Stopped (no terminal to ask in). Re-run with --container mkv to keep those streams unchanged."; return 1
     fi
@@ -585,17 +584,30 @@ process_file() {
   fi
 
   # ---- confirmation ------------------------------------------------------------
-  if ((YES && MODE_FROM_CLI)); then
+  if [[ -n $MODE_ALL ]] || ((YES && MODE_FROM_CLI)); then
     :
   elif ((INTERACTIVE)); then
     read -r -p "Proceed with this plan? [Y/n/q=quit] " ans || ans=n
     case ${ans,,} in
-      y|yes) ;;
+      ""|y|yes) ;;
       q|quit) mt_info "Quitting - nothing was written for this file."; QUIT=1; return 4 ;;
       *) mt_info "Cancelled - nothing written. Original untouched."; return 3 ;;
     esac
   else
     mt_err "Confirmation needed but there is no terminal. Re-run with --yes to confirm in advance."; return 1
+  fi
+
+  # Only a confirmed plan may authorise later files. EOF is never a Yes.
+  if (( !MODE_FROM_CLI && !REUSE_ASKED && FILE_NO < FILE_TOTAL )); then
+    REUSE_ASKED=1
+    mt_info "  Reuse skips further prompts. Auto container may use MKV for incompatible streams."
+    if read -r -p "Apply these same settings to the remaining videos? [Y/n] " ans; then
+      case ${ans,,} in
+        ""|y|yes)
+          MODE_ALL=$mode
+          if ((selected_mkv)); then CONTAINER=mkv; fi ;;
+      esac
+    fi
   fi
 
   # ---- run ------------------------------------------------------------------------
