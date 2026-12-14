@@ -59,7 +59,10 @@ def destinations(doc, row, options):
         c["id"]: media.safe_name(c.get("name") or "Unnamed " + c["id"][:6])
         for c in doc["state"]["characters"]
     }
-    names = [chars[k] for k in row["characters"] if k in chars]
+    order = ([row["primary"]] if row.get("primary") else []) + [
+        k for k in row["characters"] if k != row.get("primary")
+    ]
+    names = [chars[k] for k in order if k in chars]
     policy = options.get("shared", "shared")
     if policy not in ("shared", "every", "primary"):
         raise ValueError("Unknown shared-scene policy")

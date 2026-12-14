@@ -153,7 +153,11 @@ def clips(doc):
             {
                 o["character"]
                 for o in doc["state"].get("observations", [])
-                if start <= o["frame"] < end and o.get("character")
+                if (
+                    o.get("scope", [o["frame"], o["frame"] + 1])[0] < end
+                    and o.get("scope", [o["frame"], o["frame"] + 1])[1] > start
+                )
+                and o.get("character")
             }
         )
         key = f"{start}:{end}"
@@ -165,6 +169,16 @@ def clips(doc):
                 start=timestamps[start],
                 end=timestamps[end],
                 characters=names,
+                primary=next(
+                    (
+                        o["character"]
+                        for o in doc["state"].get("observations", [])
+                        if start <= o["frame"] < end
+                        and o.get("primary")
+                        and o.get("character") in names
+                    ),
+                    names[0] if names else None,
+                ),
                 selected=key in doc["state"]["selected"],
             )
         )
@@ -180,7 +194,11 @@ def public(doc):
             cuts=[dict(c, time=timestamps[c["frame"]]) for c in doc["state"]["cuts"]],
         )
     return result | dict(
-        clips=clips(doc), canUndo=bool(doc["history"]), canRedo=bool(doc["future"])
+        previewAvailable=(directory(doc["id"]) / "proxy.mp4").is_file()
+        and (directory(doc["id"]) / "wave.json").is_file(),
+        clips=clips(doc),
+        canUndo=bool(doc["history"]),
+        canRedo=bool(doc["future"]),
     )
 
 
@@ -438,6 +456,7 @@ def prepare(d, work, report=lambda p: None):
         current["meta"].update(info)
         current["preview"] = dict(
             audio=audio,
+            generation=uuid.uuid4().hex,
             interval=interval,
             thumbs=len(list((cache / "thumbs").glob("*.jpg"))),
         )
@@ -527,6 +546,10 @@ def detect(d, work, report=lambda p: None):
 
 def api(d):
     action = d["action"]
+    if action == "models_info":
+        import scene_models
+
+        return scene_models.catalog()
     if action == "create":
         return create(d["path"], d.get("name"))
     if action == "projects":
@@ -591,11 +614,15 @@ def serve(req, endpoint):
         directory(key)
         if name == "proxy.mp4":
             path, mime = directory(key) / name, "video/mp4"
+            if path.is_file():
+                os.utime(path, None)
         elif name == "thumb":
             path, mime = (
                 thumbnail(key, int(parse_qs(parsed.query)["frame"][0])),
                 "image/jpeg",
             )
+        elif name == "faces" and re.fullmatch(r"[a-f0-9]{32}\.jpg", bits[2]):
+            path, mime = directory(key) / "faces" / bits[2], "image/jpeg"
         elif name == "thumbs" and re.fullmatch(r"\d{4}\.jpg", bits[2]):
             path, mime = directory(key) / "thumbs" / bits[2], "image/jpeg"
         else:
@@ -603,3 +630,57 @@ def serve(req, endpoint):
         return media.serve_file(req, path, mime)
     except (ValueError, KeyError, IndexError, OSError):
         return req.send_error(404)
+
+
+def cleanup(days=7):
+    """Remove only expired generated assets; project state/index/history remain durable."""
+    cutoff = time.time() - max(1, int(days)) * 86400
+    removed = 0
+    with db() as c:
+        rows = c.execute("SELECT id,document FROM projects").fetchall()
+
+    def refs(value):
+        if isinstance(value, str) and re.fullmatch(r"faces/[a-f0-9]{32}\.jpg", value):
+            return {value}
+        if isinstance(value, dict):
+            return set().union(*(refs(v) for v in value.values()), set())
+        if isinstance(value, list):
+            return set().union(*(refs(v) for v in value), set())
+        return set()
+
+    for key, encoded in rows:
+        root = directory(key)
+        pinned = refs(json.loads(encoded))
+        for folder in ("stills", "faces"):
+            asset_dir = root / folder
+            if not asset_dir.is_dir():
+                continue
+            for path in asset_dir.glob("*.jpg"):
+                relative = folder + "/" + path.name
+                if (
+                    not path.is_symlink()
+                    and path.stat().st_mtime < cutoff
+                    and relative not in pinned
+                ):
+                    path.unlink()
+                    removed += 1
+        proxy = root / "proxy.mp4"
+        if proxy.is_file() and proxy.stat().st_mtime < cutoff:
+            proxy.unlink()
+            (root / "wave.json").unlink(missing_ok=True)
+            shutil.rmtree(root / "thumbs", ignore_errors=True)
+            removed += 1
+        for path in root.glob("*.json"):
+            if (
+                re.fullmatch(r"[a-f0-9]{64}\.json", path.name)
+                and path.stat().st_mtime < cutoff
+            ):
+                path.unlink()
+                removed += 1
+    models = home() / "models"
+    if models.is_dir():
+        for path in models.glob("*.part"):
+            if not path.is_symlink() and path.stat().st_mtime < cutoff:
+                path.unlink()
+                removed += 1
+    return dict(removed=removed)

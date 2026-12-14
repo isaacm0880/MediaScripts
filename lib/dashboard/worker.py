@@ -21,6 +21,17 @@ def process(tool, data, work):
 
     if tool=='scenepack':
         import scenepack
+        import scene_models
+        if (data['action']=='characters' or data.get('engine')=='pyscenedetect') and Path(scene_models.python()).resolve()!=Path(sys.executable).resolve():
+            import subprocess
+            proc=subprocess.Popen([scene_models.python(),str(Path(__file__).with_name('scene_runtime.py')),str(work)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+            proc.stdin.write(json.dumps(data)+'\n');proc.stdin.close()
+            result={}
+            for line in proc.stdout:
+                result=json.loads(line)
+                if 'percent' in result:emit(result)
+            if proc.wait():raise ValueError('Optional scene runtime stopped unexpectedly')
+            return result
         return scenepack.process(data,work,progress)
     if tool=='music':
         if data['action']=='recover':

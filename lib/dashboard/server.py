@@ -257,6 +257,9 @@ class Dashboard(BaseHTTPRequestHandler):
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
         if self.tool=="scenepack" and self.command=="GET":
+            if endpoint=='characters.js':
+                self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.end_headers()
+                return self.wfile.write((HERE/'scene_characters.js').read_bytes())
             if endpoint: return scenepack.serve(self,endpoint)
             return apps['convert'].Handler.send(self,(HERE/'scenepack.html').read_bytes())
         if self.tool=="music" and self.command=="GET":
@@ -297,7 +300,10 @@ class Dashboard(BaseHTTPRequestHandler):
                                 if data.get('confirm') is not True:raise ValueError('Review and confirm export first')
                                 scenepack.api(dict(data,action='export_review'))
                                 folder=destination('scenepack',Path(scenepack.load(data['id'])['meta']['path']),'',False,data.get('choose'))
-                                if folder is None:raise ValueError('Choose an output directory')
+                                if folder is None:
+                                    picked=apps['convert'].dialog('--getexistingdirectory',Path.home())
+                                    if not picked:raise ValueError('Export cancelled: no output directory chosen')
+                                    folder=Path(check_folder(picked))
                             else:folder=scenepack.home()
                             result=jobs().submit('scenepack',data,folder)
                         elif data['action']=='pick':result=dict(path=apps['convert'].dialog('--getopenfilename',Path.home()))
@@ -378,6 +384,7 @@ def scan_libraries(startup=False):
         import music_state
         active=[j['data'].get('id') for j in manager.all() if j['tool']=='music' and j['data'].get('action')=='write' and j['status'] in ('queued','running')] if manager else []
         music_state.maintenance(active)
+        scenepack.cleanup()
     except (ValueError,OSError):
         pass
     timer=threading.Timer(60,scan_libraries)

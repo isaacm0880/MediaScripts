@@ -24,6 +24,9 @@ def inspect():
     names = "ffmpeg ffprobe magick kdialog gimp dwebp avifdec vainfo qdbus6".split()
     info = {name: shutil.which(name) or "Missing" for name in names}
     info['Music tagging'] = 'Mutagen available' if importlib.util.find_spec('mutagen') else 'Install python-mutagen'
+    import scene_models
+    info['Scene optional Python']=scene_models.python()
+    info['Scene local models']=', '.join(p.stem for p in scene_models.home().glob('*.onnx')) or 'None; explicit downloads only'
     info['Chromaprint'] = shutil.which('fpcalc') or 'Optional fpcalc missing'
     info["Home storage"] = f"{shutil.disk_usage(Path.home()).free / 2**30:.1f} GiB free"
     info["U²-Net"] = str(model() or "No local model")

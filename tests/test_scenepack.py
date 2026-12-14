@@ -246,3 +246,30 @@ class Scenes(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b"changed")
         with self.assertRaisesRegex(ValueError, "Source changed"):
             scene.edit(dict(id=doc["id"], revision=0, operation="cut", frame=2))
+
+    def test_expired_preview_cleanup_preserves_project_history_and_face_references(
+        self,
+    ):
+        import time
+
+        root = scene.directory(self.doc["id"])
+        faces = root / "faces"
+        faces.mkdir()
+        keep = faces / ("a" * 32 + ".jpg")
+        unused = faces / ("b" * 32 + ".jpg")
+        keep.write_bytes(b"fixture")
+        unused.write_bytes(b"fixture")
+        self.doc["state"]["characters"] = [
+            dict(id="character", name="Label", thumbnail="faces/" + keep.name)
+        ]
+        scene.save(self.doc)
+        old = time.time() - 10 * 86400
+        for path in [keep, unused, root / "proxy.mp4"]:
+            os.utime(path, (old, old))
+        scene.cleanup()
+        self.assertTrue(keep.exists())
+        self.assertFalse(unused.exists())
+        self.assertTrue((root / "frames.sqlite").is_file())
+        loaded = scene.api(dict(action="load", id=self.doc["id"]))
+        self.assertFalse(loaded["previewAvailable"])
+        self.assertEqual(loaded["state"]["characters"][0]["name"], "Label")

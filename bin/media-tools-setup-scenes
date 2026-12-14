@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Explicit optional runtime installation; no models are downloaded here.
+set -euo pipefail
+command -v uv >/dev/null || { echo 'Install uv first. No runtime or models changed.' >&2; exit 1; }
+scene_env="${XDG_DATA_HOME:-$HOME/.local/share}/media-tools/scenes"
+echo "Installing optional CPU scene/character runtime at $scene_env"
+uv venv --python 3.13 --allow-existing "$scene_env"
+uv pip install --python "$scene_env/bin/python" opencv-python-headless onnxruntime pillow scenedetect
+echo 'Runtime ready. Model downloads remain separate explicit choices in Scenepack Studio.'

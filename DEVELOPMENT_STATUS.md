@@ -35,3 +35,23 @@ Scene-project milestone implemented (not Phase 5 completion):
 - Next: optional local live-action/anime model inference, downloaded model
   size/checksum catalog, reference images, grouping review/corrections; then
   remaining video utilities. Full regression still deferred to completion.
+
+Character milestone working tree:
+- Added opt-in pinned model catalog/download verification, explicit optional
+  runtime installer, CPU YuNet/SFace and anime-face/CCIP inference, per-frame
+  caches, reference images, sampled association, uncertainty and merge/split/
+  reassignment/confirmation UI. Manual/unidentified overrides persist.
+- Real models downloaded ONLY to /tmp/mediascripts-phase5-models; runtime ONLY
+  /tmp/mediascripts-phase5-runtime. Permitted fixture images ONLY under /tmp.
+- Actual model tests: 3 passed (offline corrections + real embedding/detection
+  fixtures + generated-video/reference/manual-override integration).
+- Optional PySceneDetect 0.7.4 adapter ran on synthetic footage: 2 suggestions.
+- docs/scene-models.md records exact versions, fixture licences and limits.
+- Targeted scene/cleanup and updated browser checks running; inspect
+  /tmp/mediascripts-5-scenes-character-milestone.log and
+  /tmp/mediascripts-5-browser-characters.log before committing this milestone.
+- Remaining Phase 5 utilities and final regression/install/audit are outstanding.
+
+Character milestone final checks: five scene/cleanup tests passed; updated
+Scenepack browser passed, including model-size disclosure and group merge.
+No full regression run yet. Remaining video utilities are next.

@@ -439,7 +439,10 @@
           EDL/FCPXML</label
         >
       </div>
-      <button id="export">Review export</button
+      <label
+        ><input id="chooseOutput" type="checkbox" />Choose a folder for this
+        export</label
+      ><button id="export">Review export</button
       ><button id="resolve">Open original in Resolve Converter</button>
     </section>
   </main>
@@ -494,12 +497,18 @@
       doc = value;
       frame = Math.min(frame, (doc.meta.frameCount || 1) - 1);
       $("path").value = doc.meta.path;
-      $("editor").hidden = !doc.meta.frameCount;
-      if (!doc.meta.frameCount) {
-        say("Project saved. Prepare a lightweight proxy/frame index to begin.");
+      $("editor").hidden = !doc.meta.frameCount || !doc.previewAvailable;
+      if (!doc.meta.frameCount || !doc.previewAvailable) {
+        say(
+          "Project saved. Prepare a lightweight proxy/frame index to begin or regenerate expired previews.",
+        );
         return;
       }
-      const src = "/scenepack/" + doc.id + "/proxy.mp4";
+      const src =
+        "/scenepack/" +
+        doc.id +
+        "/proxy.mp4?generation=" +
+        (doc.preview.generation || "initial");
       if (!$("player").src.endsWith(src)) $("player").src = src;
       peaks = (await call("wave", { id: doc.id })).peaks;
       $("seek").max = doc.meta.frameCount - 1;
@@ -753,13 +762,20 @@
           o.selected = c.characters.includes(character.id);
           assigned.add(o);
         }
+        const primary = el("select");
+        primary.setAttribute("aria-label", "Primary character in clip " + c.id);
+        for (const character of doc.state.characters)
+          primary.add(new Option(character.name, character.id));
+        primary.value = c.primary || "";
         box.append(
           assigned,
+          primary,
           button("Apply character labels", () =>
             edit("assign", {
               start: c.startFrame,
               end: c.endFrame,
               characters: [...assigned.selectedOptions].map((o) => o.value),
+              primary: primary.value,
             }),
           ),
         );
@@ -996,6 +1012,7 @@
               revision: review.revision,
               options: settings,
               confirm: true,
+              choose: $("chooseOutput").checked,
             });
           }),
         );
@@ -1037,4 +1054,5 @@
     };
     work(projects);
   </script>
+  <script src="/scenepack/characters.js"></script>
 </html>

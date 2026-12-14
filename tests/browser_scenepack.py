@@ -97,6 +97,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         f.locator("#characterName").fill("Character A")
         f.locator("#newCharacter").click()
         expect(f.locator("#characters")).to_contain_text("Save name")
+        f.locator("#characterSetup").click()
+        expect(f.locator("#dialogTitle")).to_have_text(
+            "Optional local character analysis"
+        )
+        expect(f.locator("#dialogBody")).to_contain_text("36.90 MiB")
+        f.locator("#close").click()
+        f.locator("#characterName").fill("Character B")
+        f.locator("#newCharacter").click()
+        expect(f.locator("#characters > div")).to_have_count(2)
+        f.get_by_role(
+            "button", name="Merge into selected character", exact=True
+        ).first.click()
+        expect(f.locator("#characters > div")).to_have_count(1)
+
         f.locator("#selectVisible").click()
         expect(f.locator("#clipCount")).to_contain_text("2 explicitly selected")
         f.locator("#export").click()

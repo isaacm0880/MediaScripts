@@ -26,9 +26,9 @@ reviewed boundaries. Rejected proposals are retained as review tombstones.
 Select clips separately from cuts. Character labels can be entered manually,
 assigned to multiple characters and filtered as any/all together. Unidentified
 clips stay visible by default and are never discarded. Character folder policies
-are shared, every character, or primary character. Primary currently follows
-the deterministic character-ID ordering; explicit primary-role selection is
-outstanding. Automatic face/anime analysis is a later milestone of this phase.
+are shared, every character, or primary character. An explicit primary role is available in each clip's assignment controls.
+See [optional local character analysis](scene-models.md) for the completed
+live-action/anime inference and correction milestone.
 
 Review exact filenames, original PTS/frame ranges, selected audio and actual
 keyframe ranges before confirming. Accurate H.264/AAC or DNxHR HQ/PCM for Resolve
@@ -78,3 +78,12 @@ controls, cuts/undo, explicit clip selection, queued decoded exports and desktop
 Full regression is deferred to Phase 5 completion; character model inference,
 full-length/4K performance, AMD acceleration and actual Resolve imports are not
 yet validated. See DEVELOPMENT_STATUS.md for the next milestone.
+
+## Character and cache milestone
+
+The optional analysis workflow, real-inference tests, source/licence disclosures,
+manual corrections and remaining accuracy limits are documented in
+[scene-models.md](scene-models.md). Updated browser acceptance includes model-size
+review and manual character merging. Five targeted scene tests also validate
+expired-preview cleanup while preserving project/history/referenced faces.
+The full Phase 5 regression and remaining video-tool milestone are outstanding.

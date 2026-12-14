@@ -640,3 +640,11 @@ exports requiring Resolve validation.
 See [Scenepack Studio](docs/scenepack-studio.md) and
 [development status](DEVELOPMENT_STATUS.md) for exact milestone coverage,
 verification and outstanding Phase 5 work. Phase 6/7 are not included.
+
+Scenepack's optional [local character analysis](docs/scene-models.md) now includes
+live-action YuNet/SFace and a separate anime-face/CCIP mode, explicit sized and
+checksum-verified model downloads, reference images, sampled appearance groups,
+uncertainty, merge/split/reassignment and manual labels that survive reanalysis.
+`bin/media-tools-setup-scenes` installs optional CPU dependencies without
+fetching models. Limited real model inference was tested with permitted fixtures;
+production matching accuracy and AMD model acceleration are not claimed.
