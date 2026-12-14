@@ -1,0 +1,204 @@
+"""One loopback listener for the MediaScripts dashboard and its tools."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = Path(__file__).resolve().parent
+LIB = HERE.parent
+sys.path.insert(0, str(LIB / 'frameconvert'))
+MEDIA = ('png', 'trim', 'cover', 'square')
+TOOLS = (*MEDIA, 'keyboard', 'presence')
+locks = {name: threading.Lock() for name in TOOLS}
+presence = None
+presence_log = None
+
+
+def load(name, source):
+    # Isolate each tool's temporary files, job locks and progress.
+    spec = importlib.util.spec_from_file_location(name, LIB / source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.resolve_mode = name == 'resolve'
+    return module
+
+
+apps = {name: load(name, 'frameconvert/convert.py')
+        for name in ('convert', 'resolve', *MEDIA)}
+apps['crop'] = load('crop', 'framecut/local-ui.py')
+
+
+def run(*args):
+    result = sp.run(args, stdin=sp.DEVNULL, capture_output=True, text=True, errors='replace')
+    if result.returncode:
+        raise ValueError(result.stderr[-800:] or 'Operation failed.')
+    return result.stdout.strip()
+
+
+def artwork(src, target, square):
+    streams = json.loads(run('ffprobe', '-v', 'error', '-select_streams', 'v',
+                             '-show_entries', 'stream=index:stream_disposition=attached_pic',
+                             '-of', 'json', str(src)))['streams']
+    art = next((s for s in streams if s.get('disposition', {}).get('attached_pic')), None)
+    if not art:
+        raise ValueError('No embedded cover found.')
+    options = ['-vf', 'crop=min(iw\\,ih):min(iw\\,ih)', '-q:v', '2'] if square else []
+    run('ffmpeg', '-nostdin', '-v', 'error', '-i', str(src), '-map',
+        '0:' + str(art['index']), '-frames:v', '1', *options, str(target))
+
+
+def export(name, data):
+    app = apps[name]
+    src = Path(data['path']).expanduser().resolve(strict=True)
+    if not src.is_file():
+        raise ValueError('Select a file.')
+    folder = src.parent
+    if data.get('choose') or (app.stage and folder == Path(app.stage.name).resolve()):
+        pick = app.dialog('--getexistingdirectory', app.downloads if app.downloads.exists() else Path.home())
+        if not pick:
+            return {'message': 'Cancelled.'}
+        folder = Path(pick).resolve(strict=True)
+        if app.stage and folder.is_relative_to(Path(app.stage.name).resolve()):
+            raise ValueError('Select a permanent folder.')
+    suffix = {'trim': '-cropped.png', 'png': '.png', 'cover': '-cover.png',
+              'square': '-thumbnail.jpg'}[name]
+    with tempfile.TemporaryDirectory(dir=folder, prefix='.media-tools-') as tmp:
+        target = Path(tmp) / ('result' + suffix)
+        if name in ('cover', 'square'):
+            artwork(src, target, name == 'square')
+        else:
+            args = []
+            if name == 'trim':
+                tolerance = int(data['tolerance'])
+                if not 0 <= tolerance <= 30:
+                    raise ValueError('Choose a tolerance from 0 to 30%.')
+                args = ['-fuzz', str(tolerance)+'%', '-trim', '+repage']
+            run('magick', str(src)+'[0]', *args, str(target))
+            if name == 'trim' and run('magick','identify','-format','%wx%h',str(target)) == run(
+                    'magick','identify','-format','%wx%h',str(src)+'[0]'):
+                return {'message': 'No border detected. No file written.'}
+        if not target.is_file() or not target.stat().st_size:
+            raise ValueError('No image was produced.')
+        for i in range(10000):
+            dest = folder / (src.stem + (f' ({i})' if i else '') + suffix)
+            try:
+                fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                continue
+            os.close(fd)
+            try:
+                os.replace(target, dest)
+            except OSError:
+                dest.unlink(missing_ok=True)
+                raise
+            return {'message': 'Saved ' + str(dest)}
+        raise ValueError('No free filename.')
+
+
+def stop_presence():
+    global presence, presence_log
+    if presence and presence.poll() is None:
+        presence.terminate()
+        try:
+            presence.wait(timeout=4)
+        except sp.TimeoutExpired:
+            presence.kill()
+            presence.wait()
+    if presence_log:
+        presence_log.close()
+    presence = presence_log = None
+
+
+def desktop(name, data):
+    global presence, presence_log
+    action = data['action']
+    if name == 'keyboard':
+        method = {'enable':'unloadModule', 'disable':'loadModule'}[action]
+        result = run('qdbus6', 'org.kde.kded6', '/kded', 'org.kde.kded6.'+method, 'appmenu')
+        if result.lower() == 'false':
+            raise ValueError('KDE declined the appmenu change.')
+        return {'message':'Keyboard fix '+action+'d.'}
+    if action == 'stop':
+        stop_presence()
+    if action == 'start' and not (presence and presence.poll() is None):
+        stop_presence()
+        args = [sys.executable, '-u', str(LIB/'resolve_presence.py')]
+        if data.get('hide', True):
+            args.append('--hide-project-name')
+        for option, field in [('--app-id','id'), ('--image-key','key')]:
+            if data.get(field):
+                args.append(option+'='+data[field])
+        presence_log = tempfile.TemporaryFile()
+        presence = sp.Popen(args, stdout=presence_log, stderr=sp.STDOUT, stdin=sp.DEVNULL)
+    if presence and presence.poll() is None:
+        return {'message':'Presence worker running.', 'running':True}
+    if presence and presence.returncode:
+        presence_log.seek(max(0, presence_log.tell()-600))
+        return {'message':presence_log.read().decode(errors='replace') or 'Worker exited.'}
+    return {'message':'Presence worker stopped.'}
+
+
+class Dashboard(BaseHTTPRequestHandler):
+    def send_header(self, key, value):
+        if key.lower() == 'x-frame-options' and getattr(self,'tool',None):
+            value = 'SAMEORIGIN'
+        super().send_header(key, value)
+
+    def dispatch(self):
+        if self.headers.get('Host') != host:
+            return self.send_error(403)
+        self.tool, _, endpoint = self.path[1:].partition('/')
+        if self.command == 'POST' and self.headers.get('Origin') != url:
+            return self.send_error(403)
+        if self.tool in ('convert','resolve','crop'):
+            handler = apps[self.tool].Handler
+            self.path = '/' + endpoint
+            self.send = handler.send.__get__(self)
+            return getattr(handler, 'do_'+self.command)(self)
+        if self.path == '/' and self.command == 'GET':
+            return apps['convert'].Handler.send(self, (HERE/'index.html').read_bytes())
+        if self.tool not in TOOLS or self.command != 'POST':
+            return self.send_error(404)
+        try:
+            with locks[self.tool]:
+                size = int(self.headers['Content-Length'])
+                if endpoint == 'drop' and self.tool in MEDIA and size > 0 and self.headers.get('Content-Type') == 'application/octet-stream':
+                    result = apps[self.tool].drop(self, size)
+                elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= 32768:
+                    data = json.loads(self.rfile.read(size))
+                    if self.tool not in MEDIA:
+                        result = desktop(self.tool, data)
+                    elif data['action'] in ('pick','match'):
+                        result = apps[self.tool].handle(data)
+                    elif data['action'] == 'export':
+                        result = export(self.tool, data)
+                    else:
+                        raise ValueError('Invalid request.')
+                else:
+                    return self.send_error(400)
+        except Exception as exc:
+            result = {'error':str(exc)}
+        apps['convert'].Handler.send(self, result)
+
+    do_GET = do_POST = dispatch
+
+
+if __name__ == '__main__':
+    with ThreadingHTTPServer(('127.0.0.1', 0), Dashboard) as server:
+        host = '127.0.0.1:' + str(server.server_port)
+        url = 'http://' + host
+        for app in apps.values():
+            app.host, app.url = host, url
+        print(url, ' • Ctrl+C to stop MediaScripts', flush=True)
+        threading.Timer(.4, webbrowser.open, args=[url]).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            stop_presence()

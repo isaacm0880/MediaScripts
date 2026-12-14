@@ -290,3 +290,26 @@ at a time and shares the local server and file picker with FrameConvert.
   to compatible defaults.
 
 Outputs use a separate ` - Resolve` filename. Video encoding uses the CPU.
+
+### MediaScripts Web dashboard
+
+Run `bin/media-tools-web` or open **MediaScripts Web** in KDE's Media Tools
+menu. One local server opens in your browser. Use the tool selector or click
+MediaScripts to return home. Switching tools keeps open video forms and
+progress in the current tab. Refreshing the page clears the forms.
+Keep the terminal open and press Ctrl+C after exports finish to stop the server.
+
+- **Video** — Framecut, FrameConvert and Resolve Converter share the dashboard.
+  Their separate launchers still work.
+- **Images & artwork** — convert or trim the first image frame to PNG with
+  ImageMagick, or extract an embedded cover as PNG or a centred square JPEG
+  with FFmpeg. Browse, drop or enter one file path. Existing files are kept.
+- **Resolve utilities** — start or stop a dashboard-owned Discord Presence
+  process. The project name is hidden by default. The keyboard fix toggles
+  KDE's appmenu module for the desktop session and affects all applications.
+  Use Disable fix to restore the module. These tools require the same local
+  services as the standalone versions.
+
+The dashboard binds to 127.0.0.1 on a random port. It requires no Python
+packages beyond the standard library. Install FFmpeg, ImageMagick and KDialog
+for media processing and the desktop picker.

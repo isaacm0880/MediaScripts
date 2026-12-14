@@ -1,0 +1,135 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MediaScripts</title>
+<style>
+*{box-sizing:border-box}body{background:#101315;color:#edf1f3;font:15px system-ui;margin:0;color-scheme:dark}
+header{height:68px;border-bottom:1px solid #2c3236;display:flex;align-items:center;gap:24px;padding:0 5vw;background:#14181a}
+a{color:inherit;text-decoration:none}header a{font-size:20px;font-weight:700;letter-spacing:-.8px}b,small{color:#b2f581}
+small{margin-left:auto;font:13px monospace}main{max-width:1120px;margin:5vh auto;padding:0 24px 36px}
+h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.05em;margin:0 0 24px}h2{font-size:14px;color:#bbc4ca;font-weight:550;margin:28px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
+.card,section{background:#1a1f22;border:1px solid #31393e;border-radius:16px;padding:21px}
+.card{display:grid;grid-template-columns:1fr auto;gap:8px;align-content:start;transition:background .15s}
+.card:hover,.card:focus-visible{background:#21292a;border-color:var(--accent)}
+svg{width:34px;height:34px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;padding:5px;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:9px}
+strong,p{grid-column:1/-1}strong{font-size:18px;letter-spacing:-.4px;margin-top:6px}p{color:#adb9c0;line-height:1.55;margin:0;overflow-wrap:anywhere}
+i{font:20px system-ui;color:#829095}iframe{border:none;width:100%;height:calc(100dvh - 68px);display:block}[hidden]{display:none!important}
+select,input,button{background:#242a2d;color:inherit;border:1px solid #41494e;border-radius:9px;padding:12px;font:inherit;min-width:0}
+input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:pointer;font-weight:600;white-space:nowrap}button:hover{border-color:#b2f581}
+.primary{background:#b2f581;color:#172111}section{max-width:760px;margin:auto}label,section p,.row{display:block;margin:18px 0}
+.row{display:flex;gap:10px;align-items:center}#zone{border:1px dashed #536064;border-radius:12px;padding:32px 12px;text-align:center}
+#zone.over{border-color:#b2f581;background:#202c20}#message{white-space:pre-wrap;color:#cce7bb}fieldset{border:none;padding:0;margin:0;min-width:0}
+@media(max-width:630px){header{gap:10px}header small{display:none}select{max-width:48vw}.row{flex-wrap:wrap}}
+</style>
+<header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><small>● Local processing</small></header>
+<main id="home"><h1>Media tools</h1></main>
+<div id="video"></div>
+<main id="utility" hidden><section>
+<h1 id="heading"></h1><p id="description"></p>
+<fieldset id="controls">
+<div id="files">
+<div id="zone">Drop a file here</div>
+<div class="row"><input id="path" placeholder="Local file path" aria-label="Local file path"><button id="pick">Browse…</button></div>
+<label id="fuzz">Border tolerance <input id="tolerance" type="number" min="0" max="30" value="8" style="width:85px"> %</label>
+<label><input type="checkbox" id="choose"> Choose output folder</label>
+<p>Browse saves beside the original by default. If a drop hides the path, choose a folder when exporting.</p>
+</div>
+<div id="rpc">
+<label>Discord application ID<input id="app" placeholder="Use bundled ID"></label>
+<label>Image key<input id="key" placeholder="Optional"></label>
+<label><input type="checkbox" id="hide" checked> Hide project name</label>
+<p>Starting shares Resolve activity with Discord. Stop controls only the worker started here. Closing this tab leaves the server running.</p>
+</div>
+<div class="row"><button class="primary" id="run"></button><button id="secondary"></button></div>
+</fieldset><p role="status" id="message"></p>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+const tools={
+ crop:['Framecut','Detect black bars and crop to a preset or custom frame.','M6 2v16h16M2 6h16v16'],
+ convert:['FrameConvert','Convert video formats and select audio tracks.','M3 7h17l-4-4M21 17H4l4 4'],
+ resolve:['Resolve Converter','Prepare footage for editing or fix missing audio.','M3 4h18v16H3zM9 8l7 4-7 4z'],
+ png:['Image to PNG','Convert the first frame or layer to PNG.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1'],
+ trim:['Trim image','Remove uniform edges and save the first frame as PNG.','M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z'],
+ cover:['Extract cover','Save embedded artwork at its original dimensions as PNG.','M3 3h18v18H3zM18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M12 12h.1'],
+ square:['Square cover','Centre-crop embedded artwork to a square JPEG.','M3 3h18v18H3zM10 15V8l6-1v7M10 15a2 2 0 1 1-2-2h2'],
+ presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
+ keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
+};
+const groups=[['Video','#b2f581',['crop','convert','resolve']],['Images & artwork','#8ed7ff',['png','trim','cover','square']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+for(const [title,color,ids] of groups){
+ const h=document.createElement('h2');h.textContent=title;$('home').append(h);
+ const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
+ for(const id of ids){
+  const [label,detail,path]=tools[id];$('nav').add(new Option(label,id));
+  const a=document.createElement('a');a.href='#'+id;a.className='card';
+  a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg><i>↗</i><strong>'+label+'</strong><p>'+detail+'</p>';
+  grid.append(a)
+ }
+}
+const states={};let current='home';
+function state(id){return states[id]??={path:'',message:'',busy:false,choose:false}}
+function paint(){
+ const s=state(current);$('controls').disabled=s.busy;$('message').textContent=s.message;
+ $('path').value=s.path;$('choose').checked=s.choose
+}
+function route(){
+ let id=location.hash.slice(1);if(!Object.hasOwn(tools,id))id='home';
+ current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
+ $('home').hidden=id!=='home';$('utility').hidden=true;
+ for(const child of $('video').children)child.hidden=true;
+ if(groups[0][2].includes(id)){
+  let frame=$('frame-'+id);
+  if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
+  frame.hidden=false
+ }else if(id!=='home'){
+  const media=groups[1][2].includes(id);
+  $('utility').hidden=false;$('heading').textContent=tools[id][0];$('description').textContent=tools[id][1];
+  $('files').hidden=!media;$('fuzz').hidden=id!=='trim';$('rpc').hidden=id!=='presence';
+  $('run').textContent=media?'Export image':id==='presence'?'Start presence':'Enable fix';
+  $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
+  paint();if(id==='presence')refresh()
+ }
+ window.scrollTo(0,0)
+}
+async function request(id,data,file){
+ const res=await fetch('/'+id+(file?'/drop':'/api'),{method:'POST',headers:file?{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)}:{'Content-Type':'application/json'},body:file||JSON.stringify(data)});
+ if(!res.ok)throw Error('Request failed ('+res.status+')');
+ const result=await res.json();if(result.error)throw Error(result.error);return result
+}
+async function task(fn){
+ const id=current,s=state(id);if(s.busy)return;
+ s.busy=true;s.message='Working…';paint();
+ try{s.message=await fn(id,s)}catch(e){s.message=e.message}
+ finally{s.busy=false;if(current===id)paint()}
+}
+async function refresh(){
+ if(current!=='presence'||state('presence').busy)return;
+ try{const r=await request('presence',{action:'status'});if(current==='presence'&&!state(current).busy)$('message').textContent=r.message}catch{}
+}
+$('path').oninput=e=>state(current).path=e.target.value;
+$('choose').onchange=e=>state(current).choose=e.target.checked;
+$('pick').onclick=()=>task(async(id,s)=>{const r=await request(id,{action:'pick'});if(r.path)s.path=r.path;return ''});
+function execute(second){
+ task(async(id,s)=>{
+  const action=id==='keyboard'?(second?'disable':'enable'):id==='presence'?(second?'stop':'start'):'export';
+  const r=await request(id,{action,path:s.path.trim(),tolerance:$('tolerance').value,choose:s.choose,hide:$('hide').checked,id:$('app').value,key:$('key').value});
+  return r.message
+ })
+}
+$('run').onclick=()=>execute(false);$('secondary').onclick=()=>execute(true);
+window.ondragover=e=>{e.preventDefault();$('zone').classList.add('over')};
+window.ondragleave=()=>$('zone').classList.remove('over');
+window.ondrop=e=>{
+ e.preventDefault();$('zone').classList.remove('over');if(!groups[1][2].includes(current))return;
+ const files=e.dataTransfer.files,uri=e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(x=>x.startsWith('file:'));
+ if(files.length!==1){$('message').textContent='Drop one file at a time.';return}
+ const f=files[0];
+ task(async(id,s)=>{
+  let path;
+  if(uri)try{const u=new URL(uri);if(!u.host)path=(await request(id,{action:'match',path:decodeURIComponent(u.pathname),name:f.name,size:f.size,modified:f.lastModified})).path}catch{}
+  if(!path)path=(await request(id,null,f)).path;
+  s.path=path;return 'Ready to export.'
+ })
+};
+$('nav').onchange=()=>location.hash=$('nav').value;window.onhashchange=route;route();setInterval(refresh,4000);
+</script></html>

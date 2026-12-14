@@ -61,7 +61,7 @@ const resolveMode=false;
 const $=id=>document.getElementById(id), msg=t=>$('msg').textContent=t;
 let meta=null,busy=false;
 async function api(action,data={}){
- const result=await (await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value,...data})})).json();
+ const result=await (await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value,...data})})).json();
  if(result.error)throw Error(result.error);return result
 }
 async function task(fn){
@@ -126,7 +126,7 @@ window.ondrop=e=>{
  if(uri)try{let u=new URL(uri);if(!u.host)path=(await api('match',{path:decodeURIComponent(u.pathname),name:file.name,size:file.size,modified:file.lastModified})).path}catch{}
  if(!path){
  msg('Making a temporary local copy…');
- let r=await (await fetch('/drop',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)},body:file})).json();
+ let r=await (await fetch('drop',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)},body:file})).json();
  if(r.error)throw Error(r.error);path=r.path
  }
  await openClip(path)
@@ -138,7 +138,7 @@ $('start').onclick=()=>task(async()=>{
  let r;
  while(!r){
   await new Promise(resolve=>setTimeout(resolve,650));
-  const s=await (await fetch('/status/'+job)).json();
+  const s=await (await fetch('status/'+job)).json();
   if(s.message)msg(s.message+(s.percent==null?'':' '+s.percent+'%'));
   $('bar').hidden=s.percent==null;$('bar').value=s.percent||0;r=s.result
  }

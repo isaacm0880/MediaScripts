@@ -1,0 +1,95 @@
+"""Smoke tests for the local dashboard. No active KDE session needed."""
+import json
+import os
+from pathlib import Path
+import subprocess as sp
+import tempfile
+import time
+import unittest
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Dashboard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.folder = Path(cls.tmp.name)
+        cls.clip = cls.folder/'clip.mp4'
+        cls.image = cls.folder/'border.jpg'
+        sp.run(['magick','-size','120x90','xc:blue','-bordercolor','black','-border','10',str(cls.image)],check=True)
+        sp.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=320x240:d=1',
+                '-f','lavfi','-i','sine=d=1','-i',str(cls.image),'-map','0','-map','1',
+                '-map','2','-c:v:1','copy','-disposition:v:1','attached_pic',str(cls.clip)],check=True)
+        cls.proc = sp.Popen(['bash',str(ROOT/'bin/media-tools-web')],stdout=sp.PIPE,
+                            env=dict(os.environ, BROWSER='true', HOME=str(cls.folder)))
+        cls.addClassCleanup(cls.proc.stdout.close)
+        cls.addClassCleanup(cls.proc.wait)
+        cls.addClassCleanup(cls.proc.terminate)
+        cls.url = cls.proc.stdout.readline().decode().split()[0]
+
+    def api(self,route,**data):
+        req = Request(self.url+route,json.dumps(data).encode() if data else None,
+                      headers={'Origin':self.url,'Content-Type':'application/json'})
+        with urlopen(req,timeout=20) as r:
+            result=json.load(r)
+        self.assertNotIn('error',result)
+        return result
+
+    def test_pages(self):
+        for route,marker in [('/',b'MediaScripts'),('/convert/',b'const resolveMode=false'),
+                             ('/resolve/',b'const resolveMode=true'),('/crop/',b'Framecut')]:
+            with urlopen(self.url+route) as r:
+                self.assertEqual(r.headers['X-Frame-Options'],'DENY' if route=='/' else 'SAMEORIGIN')
+                self.assertIn(marker,r.read())
+        with self.assertRaises(HTTPError) as err:
+            urlopen(Request(self.url+'/keyboard/api',b'{}',headers={'Content-Type':'application/json'}))
+        self.assertEqual(err.exception.code,403)
+        self.assertFalse(self.api('/presence/api',action='status').get('running'))
+
+    def test_export(self):
+        for tool in ('png','trim','cover','square','png'):
+            src=self.clip if tool in ('cover','square') else self.image
+            r=self.api('/'+tool+'/api',action='export',path=str(src),tolerance=8)
+            file=Path(r['message'].removeprefix('Saved '))
+            self.assertTrue(file.is_file(),r)
+            dims=sp.check_output(['magick','identify','-format','%wx%h',str(file)]).decode()
+            self.assertEqual(dims,{'png':'140x110','trim':'120x90','square':'110x110','cover':'140x110'}[tool])
+        self.assertTrue((self.folder/'border (1).png').exists())
+
+    def test_video(self):
+        for tool in ('convert','resolve','crop'):
+            job=self.api('/'+tool+'/api',action='export' if tool=='crop' else 'convert',
+                         path=str(self.clip),profile='mp4',container='mov',video='copy',
+                         audio='pcm_s16le',track='all',quality=18 if tool=='crop' else 'normal',
+                         crop='320:180:0:30',encoder='x264')['job']
+            for _ in range(150):
+                time.sleep(.1)
+                r=self.api('/'+tool+('/progress/' if tool=='crop' else '/status/')+job)
+                result=r if tool=='crop' else r['result']
+                if result and ('output' in result or 'error' in result):
+                    break
+            self.assertIn('output',result or {})
+            self.assertTrue(Path(result['output']).is_file())
+
+class DesktopControls(unittest.TestCase):
+    def test_kde_and_presence(self):
+        from unittest.mock import patch, Mock
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('dashboard', ROOT/'lib/dashboard/server.py')
+        dashboard=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dashboard)
+        with patch.object(dashboard,'run',return_value='true') as call:
+            for action,method in [('enable','unloadModule'),('disable','loadModule')]:
+                dashboard.desktop('keyboard',dict(action=action))
+                self.assertEqual(call.call_args.args[-2:],('org.kde.kded6.'+method,'appmenu'))
+        worker=Mock()
+        worker.poll.return_value=None
+        with patch.object(dashboard.sp,'Popen',return_value=worker) as launch:
+            self.assertTrue(dashboard.desktop('presence',dict(action='start'))['running'])
+            self.assertIn('--hide-project-name',launch.call_args.args[0])
+            dashboard.desktop('presence',dict(action='stop'))
+            worker.terminate.assert_called_once()

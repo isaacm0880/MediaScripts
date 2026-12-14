@@ -85,7 +85,7 @@ function draw(){
  }
 }
 async function api(action){
- let res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value})});
+ let res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value})});
  let data=await res.json();if(data.error)throw Error(data.error);return data
 }
 async function frame(){
@@ -131,7 +131,7 @@ window.addEventListener('drop',async e=>{
    if(!url.host&&url.protocol==='file:'){
     const candidate=decodeURIComponent(url.pathname);
     await task('Checking the original location…',async()=>{
-     const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+     const res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({action:'match',path:candidate,name:file.name,size:file.size,modified:file.lastModified})});
      path=(await res.json()).path;return 'Ready'
     });
@@ -140,7 +140,7 @@ window.addEventListener('drop',async e=>{
   }catch{}
  }
  await task('Making a temporary local copy of '+file.name+'…',async()=>{
-  let res=await fetch('/drop',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)},body:file});
+  let res=await fetch('drop',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)},body:file});
   let data=await res.json();if(data.error)throw Error(data.error);
   path=data.path;return 'Ready'
  });
@@ -162,7 +162,7 @@ $('exportBtn').onclick=()=>task('Preparing export…',async()=>{
  bar.removeAttribute('value');bar.hidden=false;
  const {job}=await api('export');
  while(true){
-  const result=await (await fetch('/progress/'+job)).json();
+  const result=await (await fetch('progress/'+job)).json();
   if(result.error)throw Error(result.error);
   if(result.cancelled){bar.hidden=true;return 'Export cancelled. Your crop is still ready.'}
   if(result.percent!=null)bar.value=result.percent;

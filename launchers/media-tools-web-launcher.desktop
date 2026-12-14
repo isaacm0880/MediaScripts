@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MediaScripts Web
+Comment=Open all MediaScripts tools in one local dashboard
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/media-tools-web"
+Icon=applications-multimedia
+Terminal=true
+Categories=X-MediaTools;
