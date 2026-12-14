@@ -314,3 +314,52 @@ class Organisation(unittest.TestCase):
         self.assertEqual(music.audiohash(dest), audio)
         music.undo(key)
         self.assertEqual(music.filehash(p), before)
+
+    def test_partial_restoration_on_no_hardlink_storage_resumes_safely(self):
+        p = self.tone()
+        p.with_suffix(".lrc").write_text("[00:00]Original 日本語", encoding="utf8")
+        before = music.filehash(p)
+        music.scan(self.library)
+        plan = music.plan(
+            dict(paths=[str(p)], changes={"title": ["New"]}, template="moved/song")
+        )
+        music.execute(plan["id"])
+        key = music.api(dict(action="history"))["rows"][0]["id"]
+        real = storage.shutil.copyfileobj
+
+        def fail(src, out, *args, **kwargs):
+            if str(out.name) == str(p):
+                out.write(src.read(15))
+                out.flush()
+                os.fsync(out.fileno())
+                raise OSError(errno.ENOSPC, "Interrupted restore copy")
+            return real(src, out, *args, **kwargs)
+
+        with (
+            patch.object(
+                storage.os,
+                "link",
+                side_effect=OSError(errno.EOPNOTSUPP, "No hardlinks"),
+            ),
+            patch.object(storage.shutil, "copyfileobj", side_effect=fail),
+            self.assertRaises(OSError),
+        ):
+            music.undo(key)
+        self.assertEqual(p.stat().st_size, 15)
+        journal = recovery.load(key)
+        self.assertTrue(Path(journal["restoration"]["stage"]).is_file())
+        self.assertTrue(Path(journal["dest"]).is_file())
+        # Unknown changes to the partial original are preserved/refused.
+        partial = p.read_bytes()
+        p.write_bytes(b"External")
+        with self.assertRaises(ValueError):
+            recovery.recover(dict(id=key, mode="restore", confirm=True))
+        p.write_bytes(partial)
+        with patch.object(
+            storage.os, "link", side_effect=OSError(errno.EOPNOTSUPP, "No hardlinks")
+        ):
+            recovery.recover(dict(id=key, mode="restore", confirm=True))
+        self.assertEqual(music.filehash(p), before)
+        self.assertEqual(p.with_suffix(".lrc").read_text(), "[00:00]Original 日本語")
+        self.assertFalse(Path(journal["dest"]).exists())
+        self.assertFalse(Path(journal["restoration"]["stage"]).exists())

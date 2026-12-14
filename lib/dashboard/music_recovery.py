@@ -274,7 +274,9 @@ def sidecar_publish(spec, state, journal):
 
 
 def clean_temps(record):
-    for state in [record, *record.get("sidecars", []), *record.get("companions", [])]:
+    states = [record, *record.get("sidecars", []), *record.get("companions", [])]
+    states += [state["restoration"] for state in states if state.get("restoration")]
+    for state in states:
         for field in ("temporary", "stage"):
             path = state.get(field)
             owner = state.get(field + "Owner")
@@ -373,7 +375,11 @@ def finish(key, record):
         target.parent.mkdir(parents=True, exist_ok=True)
         if not companion.get("published"):
             source = Path(companion["path"])
-            if source.exists() and storage.checksum(source) != companion["before"]:
+            if (
+                source.exists()
+                and storage.checksum(source) != companion["before"]
+                and not restoring_partial(source, companion)
+            ):
                 raise ValueError("Companion source externally changed")
             stage = stage_copy(
                 companion["backup"], target, companion, journal, companion["after"]
@@ -500,6 +506,10 @@ def own_partial(path, record):
     )
 
 
+def restoring_partial(path, record):
+    return own_partial(path, record.get("restoration", {}))
+
+
 def preflight_restore(record, verify_roots=True):
     if verify_roots:
         guards(record)
@@ -508,7 +518,12 @@ def preflight_restore(record, verify_roots=True):
         raise ValueError("Backup damaged")
     if p.is_symlink() or dest.is_symlink():
         raise ValueError("External symlink prevents restoration")
-    if p != dest and p.exists() and storage.checksum(p) != record["before"]:
+    if (
+        p != dest
+        and p.exists()
+        and storage.checksum(p) != record["before"]
+        and not restoring_partial(p, record)
+    ):
         raise ValueError("Original name is occupied or externally changed")
     if (
         dest.exists()
@@ -517,6 +532,8 @@ def preflight_restore(record, verify_roots=True):
     ):
         raise ValueError("External changes prevent automatic restoration")
     for side in record.get("sidecars", []):
+        if restoring_partial(side["path"], side):
+            continue
         if (
             side.get("before") is None
             and Path(side["path"]).exists()
@@ -528,7 +545,11 @@ def preflight_restore(record, verify_roots=True):
         source, target = Path(companion["path"]), Path(companion["dest"])
         if source.is_symlink() or target.is_symlink():
             raise ValueError("External companion symlink")
-        if source.exists() and storage.checksum(source) != companion["before"]:
+        if (
+            source.exists()
+            and storage.checksum(source) != companion["before"]
+            and not restoring_partial(source, companion)
+        ):
             raise ValueError("Companion original externally changed")
         if (
             target.exists()
@@ -550,27 +571,46 @@ def restore(key):
     save(key, record)
     if not p.exists() or storage.checksum(p) != record["before"]:
         storage.restore_copy(
-            record["backup"], p, record["before"], replace=p == dest and p.exists()
+            record["backup"],
+            p,
+            record["before"],
+            replace=p == dest and p.exists(),
+            state=record.setdefault("restoration", {}),
+            journal=lambda: save(key, record),
         )
     if dest != p and dest.exists():
         dest.unlink()
         storage.fsync_dir(dest.parent)
     for companion in record.get("companions", []):
         source, target = Path(companion["path"]), Path(companion["dest"])
-        if not source.exists():
-            storage.restore_copy(companion["backup"], source, companion["before"])
+        if not source.exists() or storage.checksum(source) != companion["before"]:
+            storage.restore_copy(
+                companion["backup"],
+                source,
+                companion["before"],
+                state=companion.setdefault("restoration", {}),
+                journal=lambda: save(key, record),
+            )
         if target.exists():
             target.unlink()
             storage.fsync_dir(target.parent)
     for side in record.get("sidecars", []):
-        if (
-            side.get("before") is None
-            and Path(side["path"]).exists()
-            and own_partial(side["path"], side)
-        ):
-            Path(side["path"]).unlink()
-            storage.fsync_dir(Path(side["path"]).parent)
-    music_sidecars.undo(record.get("sidecars", []))
+        path = Path(side["path"])
+        current = storage.checksum(path) if path.is_file() else None
+        if current == side["before"]:
+            continue
+        if side["before"] is None:
+            path.unlink(missing_ok=True)
+            storage.fsync_dir(path.parent)
+        else:
+            storage.restore_copy(
+                side["backup"],
+                path,
+                side["before"],
+                replace=path.exists() and not restoring_partial(path, side),
+                state=side.setdefault("restoration", {}),
+                journal=lambda: save(key, record),
+            )
     clean_temps(record)
     update_index(record, True)
     record["status"] = "restored"
@@ -591,7 +631,9 @@ def revalidate(key):
         raise ValueError("Legacy records require manual storage validation")
     if storage.checksum(record["backup"]) != record["before"]:
         raise ValueError("Backup damaged")
-    for state in [record, *record.get("companions", []), *record.get("sidecars", [])]:
+    states = [record, *record.get("companions", []), *record.get("sidecars", [])]
+    states += [state["restoration"] for state in states if state.get("restoration")]
+    for state in states:
         target = Path(state.get("dest", state["path"]))
         staged = Path(state.get("stage", "/nonexistent-media-stage"))
         if (

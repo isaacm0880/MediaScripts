@@ -208,18 +208,42 @@ def publish(stage, dest, record, journal):
     journal()
 
 
-def restore_copy(backup, destination, expected, replace=False):
+def restore_copy(
+    backup, destination, expected, replace=False, state=None, journal=lambda: None
+):
+    """Retain journalled staging/ownership when restoration itself is interrupted."""
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".media-tools-restore-", dir=destination.parent)
-    os.close(fd)
+    durable = state is not None
+    state = state if state is not None else {}
+    state.update(path=str(destination), after=expected)
+    if checksum(backup) != expected:
+        raise ValueError("Restoration backup damaged")
+    if state.get("stage") and Path(state["stage"]).exists():
+        if not owned(state["stage"], state.get("stageOwner")) or not prefix_matches(
+            state["stage"], backup
+        ):
+            raise ValueError("Restoration staging data externally changed")
+        tmp = state["stage"]
+    else:
+        fd, tmp = tempfile.mkstemp(
+            prefix=".media-tools-restore-", dir=destination.parent
+        )
+        os.close(fd)
+        state.update(stage=tmp, stageOwner=owner(tmp))
+        journal()
     try:
-        copy_verified(backup, tmp, expected)
+        if checksum(tmp) != expected:
+            copy_verified(backup, tmp, expected)
         if replace:
             os.replace(tmp, destination)
             fsync_dir(destination.parent)
+            state["published"] = True
+            journal()
         else:
-            state = {"after": expected}
-            publish(tmp, destination, state, lambda: None)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
+            publish(tmp, destination, state, journal)
+    except BaseException:
+        if not durable:
+            Path(tmp).unlink(missing_ok=True)
+        raise
+    Path(tmp).unlink(missing_ok=True)
