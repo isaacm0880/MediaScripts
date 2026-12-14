@@ -126,6 +126,10 @@
       border-radius: 14px;
       width: min(900px, 95vw);
     }
+    #dialogBody {
+      overflow: auto;
+      max-height: 70vh;
+    }
     pre {
       white-space: pre-wrap;
       max-height: 55vh;
@@ -310,7 +314,9 @@
     let config = {},
       rows = [],
       selected = new Set(),
-      selectedInfo = {tags:{}, mixed:[], fields:[]},
+      selectedInfo = { tags: {}, mixed: [], fields: [] },
+      visibleAlbums = [],
+      albumObserver = null,
       filters = {},
       facetOffset = 0,
       fields = [],
@@ -378,8 +384,10 @@
     async function load() {
       const version = ++viewVersion;
       const query = libraryQuery();
-      const r = await call("list", {...query, offset: grid ? 0 : offset});
-      const albumPage = grid ? await call("albums", {...query, offset}) : null;
+      const r = await call("list", { ...query, offset: grid ? 0 : offset });
+      const albumPage = grid
+        ? await call("albums", { ...query, offset })
+        : null;
       if (version !== viewVersion) return;
       rows = r.rows;
       fields = r.fields;
@@ -390,8 +398,14 @@
         " GiB · " +
         (r.stats.seconds / 3600).toFixed(1) +
         " hours";
-      const total = grid ? albumPage.total : r.total, step = grid ? 60 : 200;
-      $("page").textContent = (total ? offset + 1 : 0) + "–" + Math.min(offset + step, total) + " of " + total;
+      const total = grid ? albumPage.total : r.total,
+        step = grid ? 60 : 200;
+      $("page").textContent =
+        (total ? offset + 1 : 0) +
+        "–" +
+        Math.min(offset + step, total) +
+        " of " +
+        total;
       $("prev").disabled = offset === 0;
       $("next").disabled = offset + step >= total;
       const columns = config.columns || [
@@ -469,56 +483,111 @@
       }
       $("table").replaceChildren(table);
       $("grid").replaceChildren();
+      albumObserver?.disconnect();
+      visibleAlbums = albumPage?.rows || [];
       if (grid) {
-        const observer = new IntersectionObserver(entries => {
-          for (const entry of entries) if (entry.isIntersecting) {
-            observer.unobserve(entry.target);
-            call("covers", {path:entry.target.dataset.path, thumbnail:true}).then(r => {
-              if (version !== viewVersion || !r.images.length) return;
-              const img = el("img"); img.src = r.images[0].src;
-              img.style.width = "100%"; entry.target.prepend(img);
-            }).catch(() => {});
-          }
-        });
+        const observer = (albumObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries)
+              if (entry.isIntersecting) {
+                observer.unobserve(entry.target);
+                call("covers", {
+                  path: entry.target.dataset.path,
+                  thumbnail: true,
+                })
+                  .then((r) => {
+                    if (version !== viewVersion || !r.images.length) return;
+                    const img = el("img");
+                    img.src = r.images[0].src;
+                    img.style.width = "100%";
+                    entry.target.prepend(img);
+                  })
+                  .catch(() => {});
+              }
+          },
+        ));
         for (const album of albumPage.rows) {
-          const name = [...(album.tags.albumartist || album.tags.artist || []), ...(album.tags.album || ["Unknown album"])].join(" · ");
+          const name = [
+            ...(album.tags.albumartist || album.tags.artist || []),
+            ...(album.tags.album || ["Unknown album"]),
+          ].join(" · ");
           const card = button("♫ " + name + " · " + album.count, async () => {
-            const result = await call("selection", {query:{album:album.identity}});
+            const result = await call("selection", {
+              query: { album: album.identity },
+            });
             selected = new Set(result.paths);
             await updateSelection();
           });
           card.dataset.path = album.path;
-          $("grid").append(card); observer.observe(card);
+          $("grid").append(card);
+          observer.observe(card);
         }
       }
       await editor(false);
       if (version === viewVersion) await loadFacets();
     }
     function libraryQuery() {
-      return {search:$("search").value, flag:$("flag").value, sort:$("sort").value, desc, filters};
+      return {
+        search: $("search").value,
+        flag: $("flag").value,
+        sort: $("sort").value,
+        desc,
+        filters,
+      };
     }
     async function persistView() {
-      config.libraryView = {...libraryQuery(), browse:$("browse").value, grid};
-      config.sort = $("sort").value; config.desc = desc;
+      config.libraryView = {
+        ...libraryQuery(),
+        browse: $("browse").value,
+        grid,
+      };
+      config.sort = $("sort").value;
+      config.desc = desc;
       await saveConfig();
     }
     let facetVersion = 0;
-    async function loadFacets(append=false) {
+    async function loadFacets(append = false) {
       const version = ++facetVersion;
-      const r = await call("facets", {field:$("browse").value, query:libraryQuery(), parent:filters.folder || "", search:$("facetSearch").value, offset:facetOffset});
+      const r = await call("facets", {
+        field: $("browse").value,
+        query: libraryQuery(),
+        parent: filters.folder || "",
+        search: $("facetSearch").value,
+        offset: facetOffset,
+      });
       if (version !== facetVersion) return;
       if (!append) $("facets").replaceChildren();
       $("activeFilters").replaceChildren();
-      for (const [key,value] of Object.entries(filters)) $("activeFilters").append(button(key + ": " + value + " ×", async () => {
-        delete filters[key]; offset=0; facetOffset=0; await persistView(); await load();
-      }));
-      for (const value of r.values) $("facets").append(button(value, async () => {
-        filters[$("browse").value === "path" ? "folder" : $("browse").value] = value;
-        offset=0; facetOffset=0; await persistView(); await load();
-      }));
-      if (r.more) $("facets").append(button("More categories", async () => {
-        $("facets").lastElementChild.remove(); facetOffset+=100; await loadFacets(true);
-      }));
+      for (const [key, value] of Object.entries(filters))
+        $("activeFilters").append(
+          button(key + ": " + value + " ×", async () => {
+            delete filters[key];
+            offset = 0;
+            facetOffset = 0;
+            await persistView();
+            await load();
+          }),
+        );
+      for (const value of r.values)
+        $("facets").append(
+          button(value, async () => {
+            filters[
+              $("browse").value === "path" ? "folder" : $("browse").value
+            ] = value;
+            offset = 0;
+            facetOffset = 0;
+            await persistView();
+            await load();
+          }),
+        );
+      if (r.more)
+        $("facets").append(
+          button("More categories", async () => {
+            $("facets").lastElementChild.remove();
+            facetOffset += 100;
+            await loadFacets(true);
+          }),
+        );
     }
     async function updateSelection() {
       for (const c of $("table").querySelectorAll("input[type=checkbox]")) {
@@ -528,12 +597,16 @@
       await editor();
     }
     let selectionVersion = 0;
-    async function editor(reset=true) {
+    async function editor(reset = true) {
       const version = ++selectionVersion;
-      if (reset) {stagedArt = null; draft = {};}
-      $("selection").textContent = selected.size + " selected across the library";
+      if (reset) {
+        stagedArt = null;
+        draft = {};
+      }
+      $("selection").textContent =
+        selected.size + " selected across the library";
       $("editor").replaceChildren();
-      const result = await call("selection", {paths:[...selected]});
+      const result = await call("selection", { paths: [...selected] });
       if (version !== selectionVersion) return;
       selectedInfo = result;
       for (const key of result.fields) field(key);
@@ -549,9 +622,11 @@
       apply.type = lock.type = "checkbox";
       lock.checked = (config.locks || []).includes(key);
       apply.disabled = lock.checked;
-      apply.checked = Object.hasOwn(draft,key);
+      apply.checked = Object.hasOwn(draft, key);
       input.value = draft[key] ?? (selectedInfo.tags[key] || []).join(" | ");
-      input.placeholder = selectedInfo.mixed.includes(key) ? "Mixed values — unchanged" : "";
+      input.placeholder = selectedInfo.mixed.includes(key)
+        ? "Mixed values — unchanged"
+        : "";
       input.oninput = () => {
         apply.checked = true;
         draft[key] = input.value;
@@ -590,7 +665,9 @@
             await scanPath(path);
           }),
           button("Browse", async () => {
-            filters.folder = path; offset=0; await persistView();
+            filters.folder = path;
+            offset = 0;
+            await persistView();
             await load();
           }),
         );
@@ -742,7 +819,7 @@
       $(id).onchange = () =>
         work(async () => {
           offset = 0;
-          facetOffset=0;
+          facetOffset = 0;
           await persistView();
           await load();
         });
@@ -759,29 +836,59 @@
       $("grid").hidden = !grid;
       $("table").hidden = grid;
       $("view").textContent = grid ? "Table" : "Albums";
-      offset=0; work(async () => {await persistView(); await load();});
+      offset = 0;
+      work(async () => {
+        await persistView();
+        await load();
+      });
     };
-    $("selectAll").onclick = () => work(async () => {
-      for (const r of rows) selected.add(r.path);
-      await updateSelection();
-    });
-    $("selectMatching").onclick = () => work(async () => {
-      const result = await call("selection", {query:libraryQuery()});
-      selected = new Set(result.paths); await updateSelection();
-    });
-    $("clear").onclick = () => work(async () => {selected.clear(); await updateSelection();});
-    $("resetFilters").onclick = () => work(async () => {
-      filters={}; $("search").value=""; $("flag").value=""; offset=0; facetOffset=0;
-      await persistView(); await load();
-    });
-    $("folderUp").onclick = () => work(async () => {
-      const folder=filters.folder || "";
-      const parent=folder.slice(0,folder.lastIndexOf("/")) || "/";
-      if ((config.roots || []).includes(folder) || !folder) delete filters.folder;
-      else filters.folder=parent;
-      offset=0; facetOffset=0; await persistView(); await load();
-    });
-    $("facetSearch").onchange = () => {facetOffset=0; work(loadFacets);};
+    $("selectAll").onclick = () =>
+      work(async () => {
+        if (grid) {
+          const result = await call("selection", {
+            query: { albums: visibleAlbums.map((a) => a.identity) },
+          });
+          for (const path of result.paths) selected.add(path);
+        } else for (const r of rows) selected.add(r.path);
+        await updateSelection();
+      });
+    $("selectMatching").onclick = () =>
+      work(async () => {
+        const result = await call("selection", { query: libraryQuery() });
+        selected = new Set(result.paths);
+        await updateSelection();
+      });
+    $("clear").onclick = () =>
+      work(async () => {
+        selected.clear();
+        await updateSelection();
+      });
+    $("resetFilters").onclick = () =>
+      work(async () => {
+        filters = {};
+        $("search").value = "";
+        $("flag").value = "";
+        offset = 0;
+        facetOffset = 0;
+        await persistView();
+        await load();
+      });
+    $("folderUp").onclick = () =>
+      work(async () => {
+        const folder = filters.folder || "";
+        const parent = folder.slice(0, folder.lastIndexOf("/")) || "/";
+        if ((config.roots || []).includes(folder) || !folder)
+          delete filters.folder;
+        else filters.folder = parent;
+        offset = 0;
+        facetOffset = 0;
+        await persistView();
+        await load();
+      });
+    $("facetSearch").onchange = () => {
+      facetOffset = 0;
+      work(loadFacets);
+    };
     $("prev").onclick = () =>
       work(async () => {
         offset = Math.max(0, offset - (grid ? 60 : 200));
@@ -813,7 +920,9 @@
       await $("player").play();
     }
     $("play").onclick = () =>
-      work(async () => play((await call("selection", {paths:[chosen()[0]]})).first));
+      work(async () =>
+        play((await call("selection", { paths: [chosen()[0]] })).first),
+      );
     $("studio").onclick = () => {
       if (current) parent.sendTo("studio", current.path);
     };
@@ -859,10 +968,234 @@
         $("selectAll").click();
       }
     };
+    function renderAlignment(report, container) {
+      const panel = el("div"),
+        list = el("div"),
+        detail = el("div"),
+        accepted = {};
+      let page = 0,
+        currentPath = report.rows[0]?.path;
+      const label = (t) =>
+        "Disc " +
+        (t.disc ?? "—") +
+        " · " +
+        (t.number ?? "—") +
+        " · " +
+        t.title +
+        " · " +
+        t.artist.join(" / ");
+      panel.append(
+        el(
+          "p",
+          "Release confidence " +
+            report.confidence +
+            "/100 · " +
+            report.matched +
+            " matched · " +
+            report.ambiguous +
+            " ambiguous · " +
+            report.missing.length +
+            " missing. Scores are evidence-based heuristics, not probabilities. No fields are accepted automatically.",
+        ),
+      );
+      const missing = el("details");
+      missing.append(
+        el("summary", "Missing release tracks (" + report.missing.length + ")"),
+      );
+      for (const track of report.missing) missing.append(el("p", label(track)));
+      panel.append(missing, list);
+      const nav = el("div", undefined, "row");
+      nav.append(
+        button("Previous matches", async () => {
+          page = Math.max(0, page - 1);
+          drawList();
+        }),
+        button("Next matches", async () => {
+          if ((page + 1) * 50 < report.rows.length) page++;
+          drawList();
+        }),
+      );
+      panel.append(nav, detail);
+      function drawList() {
+        list.replaceChildren();
+        list.append(
+          el(
+            "p",
+            "Selected files " +
+              (page * 50 + 1) +
+              "–" +
+              Math.min((page + 1) * 50, report.rows.length) +
+              " of " +
+              report.rows.length,
+          ),
+        );
+        for (const row of report.rows.slice(page * 50, (page + 1) * 50)) {
+          const b = button(
+            row.path +
+              " · " +
+              row.status +
+              " · " +
+              row.confidence +
+              "/100" +
+              (row.manual ? " · manual" : ""),
+            async () => {
+              currentPath = row.path;
+              drawDetail();
+            },
+          );
+          b.style.display = "block";
+          b.style.whiteSpace = "normal";
+          b.dataset.matchPath = row.path;
+          if (row.status === "ambiguous" || row.status === "unmatched")
+            b.style.borderColor = "#e5b760";
+          list.append(b);
+        }
+      }
+      function drawDetail() {
+        const row = report.rows.find((r) => r.path === currentPath);
+        detail.replaceChildren();
+        if (!row) return;
+        detail.append(
+          el("h2", row.path),
+          el("p", row.status + " · confidence " + row.confidence + "/100"),
+        );
+        const reasons = el("ul");
+        for (const reason of row.reasons) reasons.append(el("li", reason));
+        detail.append(reasons);
+        const assignment = el("select");
+        assignment.setAttribute("aria-label", "Release track assignment");
+        assignment.add(new Option("Unmatched — do not propose metadata", ""));
+        for (const track of report.tracks)
+          assignment.add(new Option(label(track), track.index));
+        assignment.value = row.target === null ? "" : String(row.target);
+        assignment.onchange = () =>
+          work(async () => {
+            const updated = await call("reassign", {
+              id: report.id,
+              path: row.path,
+              target: assignment.value === "" ? null : Number(assignment.value),
+            });
+            say(
+              "Assignment updated. Occupied assignments swap; accepted fields cleared. Review again.",
+            );
+            renderAlignment(updated, container);
+          });
+        detail.append(
+          el(
+            "p",
+            "Reassign a track manually. Choosing an occupied track swaps the two assignments. Every reassignment clears field acceptance.",
+          ),
+          assignment,
+        );
+        const table = el("table"),
+          head = el("tr");
+        for (const name of [
+          "Accept",
+          "Field",
+          "Existing",
+          "Suggested",
+          "Difference",
+        ])
+          head.append(el("th", name));
+        table.append(head);
+        for (const [key, value] of Object.entries(row.proposed)) {
+          const tr = el("tr"),
+            apply = el("input"),
+            input = el("input"),
+            td = el("td"),
+            valueCell = el("td");
+          apply.type = "checkbox";
+          apply.disabled = (config.locks || []).includes(key);
+          apply.setAttribute("aria-label", "Accept " + key);
+          apply.checked = Object.hasOwn(accepted[row.path] || {}, key);
+          input.value = (accepted[row.path]?.[key] || value).join(" | ");
+          input.setAttribute("aria-label", "Suggested " + key);
+          apply.onchange = () => {
+            accepted[row.path] ||= {};
+            if (apply.checked)
+              accepted[row.path][key] = input.value
+                ? input.value.split("|").map((s) => s.trim())
+                : [];
+            else delete accepted[row.path][key];
+          };
+          input.oninput = () => {
+            if (apply.checked) apply.onchange();
+          };
+          const old = row.tags[key] || [],
+            difference = !old.length
+              ? "Missing"
+              : JSON.stringify(old) === JSON.stringify(value)
+              ? "Unchanged"
+              : "Conflicting";
+          if (difference !== "Unchanged")
+            tr.style.background =
+              difference === "Missing" ? "#263c33" : "#423c28";
+          td.append(apply);
+          valueCell.append(input);
+          tr.append(
+            td,
+            el("td", key),
+            el("td", old.join(" | ")),
+            valueCell,
+            el("td", difference),
+          );
+          table.append(tr);
+        }
+        detail.append(
+          table,
+          button("Review accepted fields for this file", async () =>
+            review({ [row.path]: accepted[row.path] || {} }),
+          ),
+        );
+      }
+      async function review(values) {
+        values = Object.fromEntries(
+          Object.entries(values).filter(
+            ([, changes]) => Object.keys(changes).length,
+          ),
+        );
+        plan = await call("match_plan", { id: report.id, accepted: values });
+        const summary = {
+          confidence: report.confidence,
+          assignments: report.rows
+            .filter((r) => values[r.path])
+            .map((r) => ({
+              path: r.path,
+              target: r.target === null ? null : label(report.tracks[r.target]),
+              confidence: r.confidence,
+              status: r.status,
+              reasons: r.reasons,
+            })),
+          rows: plan.rows,
+        };
+        modal(
+          "Review release changes",
+          el("pre", JSON.stringify(summary, null, 2)),
+        );
+        $("confirm").hidden = false;
+      }
+      panel.prepend(
+        button("Accept all unlocked fields", async () => {
+          for (const row of report.rows)
+            for (const [key, value] of Object.entries(row.proposed))
+              if (!(config.locks || []).includes(key)) {
+                accepted[row.path] ||= {};
+                accepted[row.path][key] = [...value];
+              }
+          drawDetail();
+        }),
+      );
+      panel.append(
+        button("Review accepted release changes", async () => review(accepted)),
+      );
+      drawList();
+      drawDetail();
+      container.replaceChildren(panel);
+    }
     $("identify").onclick = () =>
       work(async () => {
         const paths = chosen(),
-          first = (await call("selection", {paths:[paths[0]]})).first,
+          first = (await call("selection", { paths: [paths[0]] })).first,
           body = el("div"),
           query = el("input");
         query.value = [
@@ -873,6 +1206,13 @@
           kind = el("select");
         kind.add(new Option("Album releases", "release"));
         kind.add(new Option("Individual recordings", "recording"));
+        const useFingerprint = el("input");
+        useFingerprint.type = "checkbox";
+        const fingerprintLabel = el(
+          "label",
+          "Use online AcoustID fingerprints when comparing (slower, optional)",
+        );
+        fingerprintLabel.prepend(useFingerprint);
         body.append(
           el(
             "p",
@@ -880,6 +1220,7 @@
           ),
           query,
           kind,
+          fingerprintLabel,
           button("Search MusicBrainz", async () => {
             const searchKind = kind.value;
             const r = await call("search", {
@@ -915,204 +1256,72 @@
                     searchKind === "release"
                       ? await call("release", { id: candidate.id })
                       : candidate;
-                  const tracks = (release.media || []).flatMap((m) =>
-                    (m.tracks || []).map((t) => ({
-                      ...t,
-                      disc: m.position,
-                      total: m["track-count"],
-                    })),
+                  say(
+                    "Aligning selected tracks" +
+                      (useFingerprint.checked
+                        ? " with optional online fingerprints…"
+                        : " locally…"),
                   );
-                  const panel = el("div"),
-                    accepted = [];
-                  panel.append(
-                    el("h2", release.title),
-                    el(
-                      "p",
-                      "Album matching uses selected-file order and release track order. Review each assignment.",
-                    ),
-                  );
-                  for (let index = 0; index < paths.length; index++) {
-                    const path = paths[index],
-                      old = rows.find((r) => r.path === path),
-                      track = tracks[index],
-                      recording = track?.recording || release;
-                    const artist = (
-                      recording["artist-credit"] ||
-                      release["artist-credit"] ||
-                      []
-                    )
-                      .filter((a) => a.artist)
-                      .map((a) => a.name || a.artist.name);
-                    const proposed = {
-                      title: [track?.title || recording.title],
-                      artist,
-                      albumartist: (release["artist-credit"] || [])
-                        .filter((a) => a.artist)
-                        .map((a) => a.name || a.artist.name),
-                      musicbrainz_trackid: [recording.id],
-                    };
-                    if (tracks.length)
-                      Object.assign(proposed, {
-                        album: [release.title],
-                        date: [release.date || ""],
-                        tracknumber: [
-                          String(track?.position || index + 1) +
-                            "/" +
-                            (track?.total || tracks.length),
-                        ],
-                        discnumber: [String(track?.disc || 1)],
-                        musicbrainz_albumid: [release.id],
-                      });
-                    const changes = {},
-                      table = el("table");
-                    accepted.push({ path, changes });
-                    panel.append(el("h2", path));
-                    const heading = el("tr");
-                    for (const text of [
-                      "Accept",
-                      "Field",
-                      "Existing",
-                      "Suggested",
-                    ])
-                      heading.append(el("th", text));
-                    table.append(heading);
-                    for (const [key, value] of Object.entries(proposed)) {
-                      const tr = el("tr"),
-                        check = el("input"),
-                        input = el("input");
-                      check.type = "checkbox";
-                      check.disabled = (config.locks || []).includes(key);
-                      input.value = value.join(" | ");
-                      check.onchange = () => {
-                        if (check.checked)
-                          changes[key] = input.value
-                            .split("|")
-                            .map((s) => s.trim());
-                        else delete changes[key];
-                      };
-                      input.onchange = () => {
-                        if (check.checked) check.onchange();
-                      };
-                      const td = el("td");
-                      td.append(check);
-                      const val = el("td");
-                      val.append(input);
-                      tr.append(
-                        td,
-                        el("td", key),
-                        el("td", (old?.tags[key] || []).join(" | ")),
-                        val,
-                      );
-                      if (
-                        JSON.stringify(old?.tags[key]) !== JSON.stringify(value)
-                      )
-                        tr.style.background = "#423c28";
-                      table.append(tr);
-                    }
-                    panel.append(
-                      table,
-                      button(
-                        "Review accepted fields for this file",
-                        async () => {
-                          plan = await call("plan", { paths: [path], changes });
-                          modal(
-                            "Review accepted fields",
-                            el("pre", JSON.stringify(plan.rows, null, 2)),
-                          );
-                          $("confirm").hidden = false;
-                        },
-                      ),
-                    );
-                  }
-                  panel.prepend(
-                    button("Accept all unlocked fields", async () => {
-                      for (const check of panel.querySelectorAll(
-                        "input[type=checkbox]:not(:disabled)",
-                      )) {
-                        check.checked = true;
-                        check.dispatchEvent(new Event("change"));
-                      }
-                    }),
-                  );
-                  panel.append(
-                    button("Review accepted release changes", async () => {
-                      const plans = [];
-                      for (const item of accepted)
-                        if (Object.keys(item.changes).length)
-                          plans.push(
-                            await call("plan", {
-                              paths: [item.path],
-                              changes: item.changes,
-                            }),
-                          );
-                      if (!plans.length)
-                        throw Error("Accept at least one field first");
-                      plan = { ids: plans.map((p) => p.id) };
-                      modal(
-                        "Review release changes",
-                        el(
-                          "pre",
-                          JSON.stringify(
-                            plans.flatMap((p) => p.rows),
-                            null,
-                            2,
-                          ),
-                        ),
-                      );
-                      $("confirm").hidden = false;
-                    }),
-                  );
-                  results.replaceChildren(panel);
+                  const report = await call("align", {
+                    paths,
+                    release,
+                    fingerprint: useFingerprint.checked,
+                  });
+                  renderAlignment(report, results);
                 }),
-                searchKind === "release" ? button("Available artwork", async () => {
-                  const art = await call("artwork", { id: candidate.id });
-                  results.replaceChildren();
-                  for (const pic of art.images) {
-                    const card = el("section"),
-                      url =
-                        pic.thumbnails?.[config.resolution || "500"] ||
-                        pic.image;
-                    const image = el("img");
-                    image.style.maxWidth = "220px";
-                    card.append(
-                      el("h2", pic.types.join(" / ")),
-                      el("p", "Size and dimensions shown after download"),
-                      button("Download and preview", async () => {
-                        const data = await call("download_art", {
-                          url: url.replace("http:", "https:"),
-                        });
-                        image.src = "data:image/jpeg;base64," + data.data;
-                        image.onload = () =>
-                          card.append(
-                            el(
-                              "p",
-                              image.naturalWidth +
-                                " × " +
-                                image.naturalHeight +
-                                " · " +
-                                Math.round((data.data.length * 0.75) / 1024) +
-                                " KiB",
-                            ),
-                          );
+                searchKind === "release"
+                  ? button("Available artwork", async () => {
+                      const art = await call("artwork", { id: candidate.id });
+                      results.replaceChildren();
+                      for (const pic of art.images) {
+                        const card = el("section"),
+                          url =
+                            pic.thumbnails?.[config.resolution || "500"] ||
+                            pic.image;
+                        const image = el("img");
+                        image.style.maxWidth = "220px";
                         card.append(
-                          image,
-                          button("Stage for selected files", async () => {
-                            stagedArt = {
-                              data: data.data,
-                              replace: true,
-                              type: pic.back ? 4 : pic.front ? 3 : 0,
-                            };
-                            $("dialog").close();
-                            say(
-                              "Artwork replacement staged. Review changes to apply.",
+                          el("h2", pic.types.join(" / ")),
+                          el("p", "Size and dimensions shown after download"),
+                          button("Download and preview", async () => {
+                            const data = await call("download_art", {
+                              url: url.replace("http:", "https:"),
+                            });
+                            image.src = "data:image/jpeg;base64," + data.data;
+                            image.onload = () =>
+                              card.append(
+                                el(
+                                  "p",
+                                  image.naturalWidth +
+                                    " × " +
+                                    image.naturalHeight +
+                                    " · " +
+                                    Math.round(
+                                      (data.data.length * 0.75) / 1024,
+                                    ) +
+                                    " KiB",
+                                ),
+                              );
+                            card.append(
+                              image,
+                              button("Stage for selected files", async () => {
+                                stagedArt = {
+                                  data: data.data,
+                                  replace: true,
+                                  type: pic.back ? 4 : pic.front ? 3 : 0,
+                                };
+                                $("dialog").close();
+                                say(
+                                  "Artwork replacement staged. Review changes to apply.",
+                                );
+                              }),
                             );
                           }),
                         );
-                      }),
-                    );
-                    results.append(card);
-                  }
-                }) : el("p", "Choose an album release to find artwork."),
+                        results.append(card);
+                      }
+                    })
+                  : el("p", "Choose an album release to find artwork."),
               );
               results.append(item);
             }
@@ -1307,11 +1516,14 @@
       await libraries();
       const view = config.libraryView || {};
       filters = view.filters || {};
-      $("search").value = view.search || ""; $("flag").value = view.flag || "";
+      $("search").value = view.search || "";
+      $("flag").value = view.flag || "";
       $("browse").value = view.browse || "artist";
       $("sort").value = view.sort || config.sort || "path";
-      desc = !!(view.desc ?? config.desc); grid=!!view.grid;
-      $("grid").hidden = !grid; $("table").hidden = grid;
+      desc = !!(view.desc ?? config.desc);
+      grid = !!view.grid;
+      $("grid").hidden = !grid;
+      $("table").hidden = grid;
       $("view").textContent = grid ? "Table" : "Albums";
       $("direction").textContent = desc ? "↓" : "↑";
       await load();

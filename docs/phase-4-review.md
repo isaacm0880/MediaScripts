@@ -124,3 +124,16 @@ selection from a single-track search, incremental scans that do not reread or
 rehash unchanged audio, a 12,000-row selection, facet pagination and browser
 selection/review across pages. Filesystem, artwork, lyrics, organisation and
 hosting limitations outside 4A remain as documented.
+
+## Phase 4B follow-up
+
+The intelligent identification work supersedes the selected-file-order matching
+limitations above. Automatic one-to-one alignment, evidence/confidence scores,
+manual swaps/unmatching, missing/unmatched/ambiguity flags, compilation and
+multi-disc metadata, optional fingerprint evidence and explicit per-field
+acceptance are implemented. Release IDs now determine album identity even when
+individual indexed artist/date tags disagree. See [the current 4A/4B guide](music-manager-4ab.md).
+
+No Phase 4C artwork/lyrics/organisation work or Phase 5 work is included. The
+remaining filesystem, provider, artwork, lyrics, settings and hosting limits in
+this historical audit still apply unless explicitly superseded here.

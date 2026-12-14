@@ -43,6 +43,7 @@ def db():
     CREATE TABLE IF NOT EXISTS tracks(path TEXT PRIMARY KEY,root TEXT,stamp TEXT,tags TEXT,size INTEGER,duration REAL,art INTEGER,hash TEXT,error TEXT);
     CREATE TABLE IF NOT EXISTS transactions(id TEXT PRIMARY KEY,record TEXT);
     CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,record TEXT);
+    CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY,record TEXT);
     CREATE INDEX IF NOT EXISTS tracks_root ON tracks(root);
     CREATE INDEX IF NOT EXISTS tracks_hash ON tracks(hash);
     CREATE INDEX IF NOT EXISTS tracks_album ON tracks(json_extract(tags,'$.album[0]'));
@@ -195,9 +196,11 @@ def scan(root, report=lambda p: None):
 
 
 # Album identities retain release IDs and dates so editions are not merged.
-ALBUM_KEY = """json_array(coalesce(json_extract(tags,'$.musicbrainz_albumid[0]'),''),
-coalesce(json_extract(tags,'$.albumartist'),json_extract(tags,'$.artist'),'[]'),
-coalesce(json_extract(tags,'$.album'),'[]'),coalesce(json_extract(tags,'$.date[0]'),''))"""
+ALBUM_KEY = """CASE WHEN coalesce(json_extract(tags,'$.musicbrainz_albumid[0]'),'')<>''
+THEN json_array('release',json_extract(tags,'$.musicbrainz_albumid[0]'))
+ELSE json_array('tags',coalesce(json_extract(tags,'$.albumartist'),json_extract(tags,'$.artist'),'[]'),
+coalesce(json_extract(tags,'$.album'),'[]'),coalesce(json_extract(tags,'$.date[0]'),'')) END"""
+
 SORTS = {
     "path": "path",
     "size": "size",
@@ -237,6 +240,9 @@ def library_query(d):
     if d.get("album") is not None:
         clauses.append(ALBUM_KEY + "=?")
         args.append(d["album"])
+    if "albums" in d:
+        clauses.append(ALBUM_KEY + " IN (SELECT value FROM json_each(?))")
+        args.append(json.dumps(d["albums"]))
     flag = d.get("flag")
     if flag == "art":
         clauses.append("art=0")
@@ -430,9 +436,11 @@ def track(path):
 
 def plan(d):
     changes = d.get("changes", {})
+    per_file = d.get("perFile", {})
     if any(
         not isinstance(v, list) or not all(isinstance(x, str) for x in v)
-        for v in changes.values()
+        for group in [changes, *per_file.values()]
+        for v in group.values()
     ):
         raise ValueError("Tags must be lists of text values")
     locked = settings().get("locks", [])
@@ -446,7 +454,9 @@ def plan(d):
             raise ValueError("Filename did not match the expression.")
         changes.update({k: [v] for k, v in match.groupdict().items() if v is not None})
     rows = []
+    base_changes = changes
     for r in indexed_rows(d["paths"]):
+        changes = {**base_changes, **per_file.get(r["path"], {})}
         path = r["path"]
         source = Path(path)
         if not source.is_file() or source.is_symlink() or stamp(source) != r["stamp"]:
@@ -703,6 +713,14 @@ def api(d):
         return settings(d.get("values"))
     if a == "list":
         return listing(d)
+    if a in ("align", "reassign", "match_plan"):
+        import music_match
+
+        return {
+            "align": music_match.align,
+            "reassign": music_match.reassign,
+            "match_plan": music_match.plan,
+        }[a](d)
     if a == "albums":
         return albums(d)
     if a == "selection":

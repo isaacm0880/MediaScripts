@@ -530,9 +530,29 @@ picture-type distinction. Existing pictures remain unless replacement or
 removal is explicitly staged. Folder images are created only at unused names.
 
 **Find metadata** explicitly contacts MusicBrainz. Search relevance is shown
-with each candidate. Release comparisons use selected-file order and release
-track order, so inspect assignments and accept fields individually or review
-an entire release. Preferred countries can be entered one per line in settings.
+with each candidate. **Compare** aligns tracks one to one using title, track
+artist, duration, track/disc numbers and existing recording IDs. Multi-disc
+releases retain their medium and track positions, including bonus tracks;
+compilations keep individual track artists separate from album artists.
+Track confidence and overall release confidence are local heuristic scores,
+separate from provider search relevance. Each suggestion explains its evidence.
+Ambiguous matches and unmatched local tracks are highlighted; missing release
+tracks are listed separately. Confidence penalises incomplete coverage.
+
+Use **Release track assignment** to correct a match or leave a file unmatched.
+Choosing an occupied track swaps assignments. Reassignment clears all accepted
+fields. The comparison displays missing, conflicting and unchanged fields;
+accept fields individually, edit a suggestion, or explicitly accept all unlocked
+fields. Nothing is accepted by default, and a final reviewed **Confirm write**
+is still required. Unmatched files have no suggested changes. Large comparisons
+page their file list while acceptance and review cover the entire selection.
+Rescanning changed files invalidates old match reviews; compare again.
+
+The comparison's optional fingerprint checkbox sends each selected track's
+fingerprint/duration to AcoustID, using the same paced, cached provider layer.
+It is off by default and can be slow for many files. Lookup failures are shown
+per file and leave local matching available. Preferred countries can be entered
+one per line in settings.
 Cover Art Archive image downloads and LRCLIB lyric searches are optional.
 Requests identify MediaScripts, are paced and cached for seven days. Search
 text leaves the machine only when requested. Fingerprinting sends a derived
@@ -553,3 +573,9 @@ Set `retentionDays` to a positive number to identify expired backups. Use
 **Restoration history → Review expired backups** to inspect and explicitly
 confirm removal. The default of zero retains backups indefinitely. Deleting
 backups removes their restoration capability and leaves music files intact.
+
+Music Manager 4A/4B acceptance tests are in `tests/test_music_library.py`,
+`tests/test_music_match.py`, `tests/browser_music_library.py` and
+`tests/browser_music_matching.py`. Browser scripts use disposable local servers
+and offline provider fixtures. See `docs/music-manager-4ab.md` for scoring,
+selection semantics and remaining manual checks.

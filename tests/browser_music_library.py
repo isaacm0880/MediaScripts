@@ -107,6 +107,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         f.locator("#clear").click()
         f.locator("#grid button").click()
         expect(f.locator("#selection")).to_contain_text("205 selected")
+        f.locator("#clear").click()
+        f.locator("#selectAll").click()
+        expect(f.locator("#selection")).to_contain_text("205 selected")
         # A saved exact year filter is independent of filename search.
         f.locator("#search").fill("")
         f.locator("#search").blur()

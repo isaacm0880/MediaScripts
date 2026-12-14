@@ -163,13 +163,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                                 "tracks": [
                                     {
                                         "position": 1,
-                                        "title": "First",
-                                        "recording": {"id": "r1", "title": "First"},
+                                        "title": "Wrong",
+                                        "recording": {"id": "r1", "title": "Wrong"},
                                     },
                                     {
                                         "position": 2,
-                                        "title": "Second",
-                                        "recording": {"id": "r2", "title": "Second"},
+                                        "title": "Correct",
+                                        "recording": {"id": "r2", "title": "Correct"},
                                     },
                                 ],
                             }
@@ -187,6 +187,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         f.get_by_text("Compare", exact=True).click()
         f.get_by_text("Accept all unlocked fields", exact=True).click()
         f.get_by_text("Review accepted release changes", exact=True).click()
+        expect(f.locator("#dialogTitle")).to_have_text("Review release changes")
         assert "Synthetic Album" in f.locator("#dialogBody").inner_text()
         f.locator("#close").click()
         f.locator("#search").fill("one.flac")

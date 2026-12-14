@@ -142,3 +142,32 @@ class Library(unittest.TestCase):
             music.albums({})["total"], 320
         )  # artist boundaries split albums
         self.assertLess(time.monotonic() - start, 8)
+
+    def test_release_id_groups_compilation_despite_inconsistent_tags(self):
+        with music.db() as c:
+            for i in range(2):
+                c.execute(
+                    "INSERT INTO tracks VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        str(self.root / f"{i}.flac"),
+                        str(self.root),
+                        "stamp",
+                        json.dumps(
+                            dict(
+                                title=["Song"],
+                                artist=[str(i)],
+                                album=["Compilation"],
+                                date=[str(2025 + i)],
+                                musicbrainz_albumid=["same-release"],
+                            )
+                        ),
+                        1,
+                        1,
+                        0,
+                        str(i),
+                        "",
+                    ),
+                )
+        result = music.albums({})
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["rows"][0]["count"], 2)
