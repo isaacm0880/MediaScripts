@@ -377,3 +377,13 @@ a completed file into another editor for review before exporting again.
 **Settings → Dependencies & hardware** checks local tools, encoders, VA-API
 profiles, home disk space and optional AI support. A listed encoder alone
 does not confirm that a particular device can run it.
+
+### Audio extractor
+
+Browse, drop or paste an audio or video path. **Read tracks** lists streams
+and **Preview 15s** auditions the selected input. Export MP3, PCM WAV, FLAC,
+AAC in M4A, Opus or copy the selected stream unchanged. Copy chooses a
+container by codec with Matroska audio as fallback. Transcoding supports
+mono/stereo and sample rate selection, plus bitrate for lossy formats.
+Preserving tags depends on muxer support. Use Queue presets for batches.
+Utility controls persist beside the folder settings in `utility-settings.json`.

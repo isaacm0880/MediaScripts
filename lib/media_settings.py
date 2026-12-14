@@ -67,7 +67,7 @@ def save_settings(settings):
     return presence_defaults()
 
 
-EXPORT_KEYS = ('default', 'crop', 'convert', 'resolve', 'png', 'trim', 'cover', 'square')
+EXPORT_KEYS = ('default', 'audio', 'crop', 'convert', 'resolve', 'png', 'trim', 'cover', 'square')
 
 
 def folders_file():

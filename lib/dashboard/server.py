@@ -19,9 +19,11 @@ sys.path.insert(0, str(LIB))
 sys.path.insert(0, str(HERE))
 from jobs import Jobs
 import system_info
+import audio
+from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
-MEDIA = ('png', 'trim', 'cover', 'square')
+MEDIA = ('audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
 TOOLS = (*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
@@ -136,6 +138,14 @@ def desktop(name, data):
     global presence, presence_log
     action = data['action']
     if name == 'settings':
+        if action == 'preferences':
+            path = folders_file().with_name('utility-settings.json')
+            if 'settings' in data:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as f:
+                    json.dump(data['settings'], f)
+                Path(f.name).replace(path)
+            return json.loads(path.read_text()) if path.exists() else {}
         if action == 'system':
             return system_info.inspect()
         if action == 'load':
@@ -278,6 +288,9 @@ class Dashboard(BaseHTTPRequestHandler):
                         result = desktop(self.tool, data)
                     elif data['action'] in ('pick','match'):
                         result = apps[self.tool].handle(data)
+                    elif self.tool == 'audio' and data['action'] in ('tracks','preview'):
+                        path = Path(data['path']).expanduser().resolve(strict=True)
+                        result = audio.tracks(path) if data['action']=='tracks' else audio.process(path, data)
                     elif data['action'] == 'enqueue':
                         result = enqueue(self.tool, data)
                     elif data['action'] == 'export':

@@ -13,7 +13,7 @@ h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.05em;margin:0 0 24px}h2{font-
 svg{width:34px;height:34px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;padding:5px;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:9px}
 strong,p{grid-column:1/-1}strong{font-size:18px;letter-spacing:-.4px;margin-top:6px}p{color:#adb9c0;line-height:1.55;margin:0;overflow-wrap:anywhere}
 i{font:20px system-ui;color:#829095}iframe{border:none;width:100%;height:calc(100dvh - 68px);display:block}[hidden]{display:none!important}
-textarea{width:100%}summary{cursor:pointer}textarea,select,input,button{background:#242a2d;color:inherit;border:1px solid #41494e;border-radius:9px;padding:12px;font:inherit;min-width:0}
+audio,textarea{width:100%}#track{max-width:100%;flex:1}#encoding{flex-wrap:wrap}summary{cursor:pointer}textarea,select,input,button{background:#242a2d;color:inherit;border:1px solid #41494e;border-radius:9px;padding:12px;font:inherit;min-width:0}
 input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:pointer;font-weight:600;white-space:nowrap}button:hover{border-color:#b2f581}
 .primary{background:#b2f581;color:#172111}section{max-width:760px;margin:auto}label,section p,.row{display:block;margin:18px 0}
 .row{display:flex;gap:10px;align-items:center}#zone{border:1px dashed #536064;border-radius:12px;padding:32px 12px;text-align:center}
@@ -50,6 +50,17 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <div id="files">
 <div id="zone">Drop a file here</div>
 <div class="row"><input id="path" placeholder="Local file path" aria-label="Local file path"><button id="pick">Browse…</button></div>
+<div id="audioFields" hidden>
+<div class="row"><button id="tracks">Read tracks</button><select id="track" aria-label="Audio stream"><option value="0">First track</option></select><button id="listen">Preview 15s</button></div>
+<audio controls hidden id="sample"></audio>
+<label>Format <select id="audioFormat"><option>mp3</option><option>wav</option><option>flac</option><option>aac</option><option>opus</option><option value="copy">Copy stream</option></select></label>
+<div class="row" id="encoding">
+<label id="kbps">kb/s <select id="bitrate"><option>64</option><option>96</option><option>128</option><option>160</option><option selected>192</option><option>256</option><option>320</option></select></label>
+<label>Channels <select id="channels"><option value="source">Original</option><option value="1">Mono</option><option value="2">Stereo</option></select></label>
+<label>Hz <select id="rate"><option value="source">Auto</option><option>44100</option><option>48000</option><option>96000</option></select></label>
+</div>
+<label><input type="checkbox" id="metadata" checked> Preserve supported tags</label>
+</div>
 <label id="fuzz">Border tolerance <input id="tolerance" type="number" min="0" max="30" value="8" style="width:85px"> %</label>
 <label><input type="checkbox" id="choose"> Choose output folder</label>
 <p id="outputHint">Set a default export folder in Settings.</p>
@@ -67,6 +78,7 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <script>
 const $=id=>document.getElementById(id);
 const tools={
+ audio:['Audio extractor','Listen to individual tracks, convert audio or copy a stream.','M3 12h3l3-8 5 16 3-8h4'],
  crop:['Framecut','Detect black bars and crop to a preset or custom frame.','M6 2v16h16M2 6h16v16'],
  convert:['FrameConvert','Convert video formats and select audio tracks.','M3 7h17l-4-4M21 17H4l4 4'],
  resolve:['Resolve Converter','Prepare footage for editing or fix missing audio.','M3 4h18v16H3zM9 8l7 4-7 4z'],
@@ -77,7 +89,7 @@ const tools={
  presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['crop','convert','resolve']],['Images & artwork','#8ed7ff',['png','trim','cover','square']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['crop','convert','resolve']],['Images & artwork','#8ed7ff',['png','trim','cover','square']],['Audio','#ffbf86',['audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -89,7 +101,7 @@ for(const [title,color,ids] of groups){
  }
 }
 let presets={},lastList='';
-const exporters=()=>[...groups[0][2],...groups[1][2]];
+const exporters=()=>[...groups[0][2],...groups[1][2],...groups[2][2]];
 function sendTo(id,path){
  if(groups[0][2].includes(id)){
   location.hash=id;route();
@@ -195,7 +207,7 @@ $('clear').onclick=()=>queueAction('clear');
 setInterval(()=>{if(current==='queue'&&!$('history').contains(document.activeElement))queueAction()},1200);
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
-const folderKeys=['default',...groups[0][2],...groups[1][2]];
+const folderKeys=['default',...groups[0][2],...groups[1][2],...groups[2][2]];
 let folders={};
 for(const id of folderKeys){
  const label=document.createElement('label');
@@ -212,7 +224,7 @@ for(const id of folderKeys){
  row.append(input,pick);$('folderRows').append(label,row)
 }
 function outputHint(){
- if(!groups[1][2].includes(current))return;
+ if(!exporters().includes(current))return;
  const path=folders[current]||folders.default;
  $('outputHint').textContent=path?'Default export folder · '+path:'Use the configured CLI or source folder. Hidden paths prompt on export.'
 }
@@ -237,6 +249,7 @@ function paint(){
 }
 function route(){
  let id=location.hash.slice(1);if(!Object.hasOwn(tools,id))id='home';
+ if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
  for(const child of $('video').children)child.hidden=true;
@@ -247,10 +260,10 @@ function route(){
   if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
   frame.hidden=false
  }else if(id!=='home'&&id!=='settings'){
-  const media=groups[1][2].includes(id);
+  const media=exporters().includes(id);$('audioFields').hidden=id!=='audio';
   $('utility').hidden=false;$('heading').textContent=tools[id][0];$('description').textContent=tools[id][1];
   $('files').hidden=!media;$('fuzz').hidden=id!=='trim';$('rpc').hidden=id!=='presence';
-  $('run').textContent=media?'Export image':id==='presence'?'Save & start':'Enable fix';
+  $('run').textContent=media?'Queue export':id==='presence'?'Save & start':'Enable fix';
   $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
   paint();outputHint();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
  }
@@ -284,13 +297,47 @@ async function refresh(){
  if(current!=='presence'||state('presence').busy)return;
  try{const r=await request('presence',{action:'status'});if(current==='presence'&&!state(current).busy)$('presenceStatus').textContent=r.message}catch{}
 }
-$('path').oninput=e=>state(current).path=e.target.value;
+const fields=['audioFormat','bitrate','channels','rate','metadata','tolerance'];
+function options(id){
+ if(id==='audio')return {track:$('track').value,format:$('audioFormat').value,bitrate:$('bitrate').value,channels:$('channels').value,rate:$('rate').value,metadata:$('metadata').checked};
+ return {tolerance:$('tolerance').value}
+}
+function adjust(){
+ const fmt=$('audioFormat').value;
+ $('encoding').hidden=fmt==='copy';$('kbps').hidden=['wav','flac'].includes(fmt);
+ for(const o of $('rate').options)o.disabled=fmt==='opus'&&!['source','48000'].includes(o.value);
+ if($('rate').selectedOptions[0]?.disabled)$('rate').value='48000'
+}
+function resetPreview(){
+ $('sample').pause();$('sample').hidden=true;
+ $('track').replaceChildren(new Option('First track','0'))
+}
+$('tracks').onclick=()=>task(async(id,s)=>{
+ const r=await request(id,{action:'tracks',path:s.path});
+ $('track').replaceChildren(...r.tracks.map((label,i)=>new Option(label,i)));
+ return r.tracks.length+' track(s)'
+});
+$('listen').onclick=()=>task(async(id,s)=>{
+ const r=await request(id,{action:'preview',path:s.path,...options(id)});
+ $('sample').src=r.src;$('sample').hidden=false;return 'Preview ready.'
+});
+async function preferences(load){
+ try{
+  const settings=Object.fromEntries(fields.map(k=>[k,$(k).type==='checkbox'?$(k).checked:$(k).value]));
+  const saved=await request('settings',load?{action:'preferences'}:{action:'preferences',settings});
+  if(load)for(const k of fields)if(k in saved)$(k)[$(k).type==='checkbox'?'checked':'value']=saved[k];
+  adjust()
+ }catch(e){$('message').textContent=e.message}
+}
+for(const k of fields)$(k).onchange=()=>{adjust();preferences(false)};
+preferences(true);
+$('path').oninput=e=>{state(current).path=e.target.value;resetPreview()};
 $('choose').onchange=e=>state(current).choose=e.target.checked;
-$('pick').onclick=()=>task(async(id,s)=>{const r=await request(id,{action:'pick'});if(r.path)s.path=r.path;return ''});
+$('pick').onclick=()=>task(async(id,s)=>{const r=await request(id,{action:'pick'});if(r.path){s.path=r.path;resetPreview()}return ''});
 function execute(second){
  task(async(id,s)=>{
   const action=id==='keyboard'?(second?'disable':'enable'):id==='presence'?(second?'stop':'start'):'export';
-  const payload={action,path:s.path.trim(),tolerance:$('tolerance').value,choose:s.choose};
+  const payload={action,path:s.path.trim(),...options(id),choose:s.choose};
   if(action==='start'&&s.dirty)Object.assign(payload,{hide:$('hide').checked,id:$('app').value,key:$('key').value});
   if(action==='export'){
    await request(id,{...payload,action:'enqueue'});location.hash='queue';return 'Queued.'
@@ -305,7 +352,7 @@ window.ondragover=e=>{e.preventDefault();$('zone').classList.add('over')};
 window.ondragleave=()=>$('zone').classList.remove('over');
 window.ondrop=e=>{
  if(current==='queue'&&e.target===$('batchFiles'))return;
- e.preventDefault();$('zone').classList.remove('over');if(!groups[1][2].includes(current))return;
+ e.preventDefault();$('zone').classList.remove('over');if(!exporters().includes(current))return;
  const files=e.dataTransfer.files,uri=e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(x=>x.startsWith('file:'));
  if(files.length!==1){$('message').textContent='Drop one file at a time.';return}
  const f=files[0];
@@ -313,7 +360,7 @@ window.ondrop=e=>{
   let path;
   if(uri)try{const u=new URL(uri);if(!u.host)path=(await request(id,{action:'match',path:decodeURIComponent(u.pathname),name:f.name,size:f.size,modified:f.lastModified})).path}catch{}
   if(!path)path=(await request(id,null,f)).path;
-  s.path=path;return 'Ready to export.'
+  s.path=path;resetPreview();return 'Ready to export.'
  })
 };
 $('nav').onchange=()=>location.hash=$('nav').value;window.onhashchange=route;route();folderAction();setInterval(refresh,4000);

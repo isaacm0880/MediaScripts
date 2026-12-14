@@ -1,0 +1,36 @@
+import sys
+import subprocess as sp
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'lib/dashboard'))
+import audio
+
+
+class Utilities(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_audio(self):
+        src = self.root/'two.mkv'
+        sp.run(['ffmpeg','-v','error','-f','lavfi','-i','sine=d=1','-f','lavfi',
+                '-i','sine=f=880:d=1','-map','0','-map','1','-metadata','title=Test',
+                '-c:a','aac',str(src)], check=True)
+        self.assertEqual(len(audio.tracks(src)['tracks']),2)
+        data = dict(track=1, bitrate=128, channels=1, rate=48000, metadata=False)
+        self.assertIn('audio/wav', audio.process(src,data)['src'])
+        for fmt in [*audio.FORMATS,'copy']:
+            work = self.root/fmt
+            work.mkdir()
+            out = audio.process(src, dict(data,format=fmt), work)['output']
+            meta = audio.inspect(out)
+            self.assertEqual(len(meta['streams']),1)
+            self.assertNotIn('title',meta['format'].get('tags',{}))
+            sp.run(['ffmpeg','-v','error','-xerror','-i',out,'-f','null','-'],check=True)
+        def digest(path, track):
+            return sp.check_output(['ffmpeg','-v','error','-i',str(path),'-map',f'0:a:{track}',
+                                    '-c','copy','-f','hash','-'])
+        self.assertEqual(digest(src,1),digest(out,0))
