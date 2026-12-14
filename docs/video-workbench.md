@@ -99,7 +99,7 @@ The existing tools were not replaced by a competing converter implementation.
 
 ## Focused verification and limits
 
-Five renderer tests exercised every Workbench operation with synthetic footage,
+Six focused tests exercised every Workbench operation and active-plan expiry with synthetic footage,
 two audio tracks and Unicode subtitles. They checked strict output decoding,
 actual target-size limits, copied video/audio payloads, audio ordering, subtitle
 count, speed/dimensions/CFR, still previews, click-onset timing, invalid decode

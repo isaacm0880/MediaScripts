@@ -76,9 +76,10 @@ folder coverage, VFR positioning and external source modification checks.
 The dedicated Chromium browser test passed project persistence, exact-frame
 controls, cuts/undo, explicit clip selection, queued decoded exports and desktop/
 375-pixel layouts. Source hashes stayed unchanged. No real media was accessed.
-Full regression is deferred to Phase 5 completion; character model inference,
-full-length/4K performance, AMD acceleration and actual Resolve imports are not
-yet validated. See DEVELOPMENT_STATUS.md for the next milestone.
+This is the historical first-milestone verification. Later permitted-fixture
+character inference and a disposable 4K proxy were tested; full-length throughput,
+AMD acceleration and actual Resolve imports remain manual. See the final audit
+and DEVELOPMENT_STATUS.md for current completion results.
 
 ## Character and cache milestone
 
@@ -87,7 +88,8 @@ manual corrections and remaining accuracy limits are documented in
 [scene-models.md](scene-models.md). Updated browser acceptance includes model-size
 review and manual character merging. Five targeted scene tests also validate
 expired-preview cleanup while preserving project/history/referenced faces.
-The full Phase 5 regression and remaining video-tool milestone are outstanding.
+The remaining video-tool milestone is delivered in Video Workbench. Final
+phase verification is recorded in phase-5-final-audit.md.
 
 ## Final scene refinements
 

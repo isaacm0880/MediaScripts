@@ -25,7 +25,7 @@ def process(tool, data, work):
     if tool=='scenepack':
         import scenepack
         import scene_models
-        if (data['action']=='characters' or data.get('engine')=='pyscenedetect') and Path(scene_models.python()).resolve()!=Path(sys.executable).resolve():
+        if (data['action']=='characters' or data.get('engine')=='pyscenedetect') and Path(scene_models.python()).absolute()!=Path(sys.executable).absolute():
             import subprocess
             proc=subprocess.Popen([scene_models.python(),str(Path(__file__).with_name('scene_runtime.py')),str(work)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
             proc.stdin.write(json.dumps(data)+'\n');proc.stdin.close()

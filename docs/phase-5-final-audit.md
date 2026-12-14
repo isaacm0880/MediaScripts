@@ -24,11 +24,48 @@ external model fixtures. No real media collection is read or modified.
 
 ## Automated verification
 
-Final phase regression, installed browser results, installation identity and
-milestone hashes will be recorded here after completion checks. Development
-focused tests cover every new renderer, exact video boundaries/audio timing,
-4K/VFR/nonzero PTS, actual permitted-fixture CPU model inference, unknown/manual
-character corrections, previews, stale inputs and real queue interruption.
+Milestones pushed separately: dd3f4f8 (scene projects), 3ac7ec9 (optional local
+characters), f1b4bfe (Workbench and verified copy boundaries), followed by the
+final optional-runtime fix and acceptance record.
+
+- **One full regression:** 104 tests run, 101 passed, three skipped (one opt-in
+  VA-API device case and two optional real-model cases).
+- **Shell regression:** all 27 checks passed.
+- **All nine installed browser scripts passed:** Scenepack Studio, Video
+  Workbench, Music Manager, library selection, matching, content, management,
+  Audio Studio and dashboard. Desktop and narrow layouts are included.
+- **Real CPU model checks:** all three enabled character tests passed separately
+  using explicitly downloaded pinned models and permitted fixtures. Both actual
+  inference cases were exercised; their default-suite skips do not represent
+  an untested inference claim. Optional PySceneDetect 0.7.4 also returned the
+  expected two synthetic-cut suggestions.
+- Final integration review found that two virtual environments can share one
+  Python binary while having different packages. Dispatch now distinguishes the
+  environment paths. The **installed Scenepack browser passed again with the
+  separate optional runtime/models enabled**, exercising real queued inference,
+  model disclosure, project controls and decoded exports. The full suite was
+  not repeated for this focused dispatch fix.
+- Python compilation, new-module Pyflakes checks, JavaScript syntax, installer
+  syntax and whitespace checks passed. The final installation's managed
+  bin/lib/docs/README/DEVELOPMENT_STATUS files match the checkout byte for byte,
+  excluding generated Python bytecode.
+
+Coverage includes every Workbench renderer, target-size limits and packet
+payload preservation, exact before/after source frames, middle-copy AAC click
+sync within 30 ms, VFR accurate export, 4K/nonzero PTS proxies, coappearance,
+unknown/manual corrections, temporary-asset expiry, source changes and real
+queue cancellation/retry/restart. Playback sound/colour quality, real-world
+model accuracy and physical hardware/storage behaviour remain the manual
+checks below. No real media collection was accessed.
+
+Reproduce the ordinary regression from the repository root:
+
+    python -m unittest discover -s tests -p 'test_*.py' -v
+    bash lib/run-tests.sh
+
+Installed browser scripts use MEDIA_TEST_DASHBOARD pointing to the installed
+bin/media-tools-web and run through uv with Playwright and Mutagen. See
+scene-models.md for explicit optional model fixtures/environment instructions.
 
 ## Remaining manual tests
 

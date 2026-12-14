@@ -111,6 +111,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         ).first.click()
         expect(f.locator("#characters > div")).to_have_count(1)
 
+        if os.getenv("MEDIA_TEST_SCENE_MODELS") == "1":
+            f.locator("#characterSetup").click()
+            f.get_by_role(
+                "button", name="Run local character analysis", exact=True
+            ).click()
+            expect(f.locator("#status")).to_contain_text(
+                "Local live analysis completed", timeout=60000
+            )
+            analysis = next(
+                j
+                for j in api("list", "queue")["jobs"]
+                if j["tool"] == "scenepack" and j["data"]["action"] == "characters"
+            )
+            assert analysis["status"] == "completed", analysis
+            assert "0 appearances" in analysis["result"]["message"], analysis
         f.locator("#selectVisible").click()
         expect(f.locator("#clipCount")).to_contain_text("2 explicitly selected")
         f.locator("#export").click()

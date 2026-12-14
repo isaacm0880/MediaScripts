@@ -96,3 +96,9 @@ review remains necessary. Models use CPU explicitly; AMD model acceleration is
 not advertised as tested. PySceneDetect's optional adapter was separately run
 on synthetic cuts and returned two suggestions. TransNetV2 remains evaluated
 but unintegrated, rather than a selectable fake/untested detector.
+
+Final installed integration also passed with the optional runtime selected even
+when its Python executable resolves to the same underlying binary as the main
+virtual environment. Runtime dispatch follows environment paths so dependencies
+remain isolated. The default regression skips two opt-in inference cases; both
+were enabled and passed separately with the verified temporary models/fixtures.

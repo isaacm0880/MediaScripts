@@ -624,7 +624,7 @@ Phase 4D focused tests are in `tests/test_music_organisation.py`,
 See [the final Phase 4 audit](docs/phase-4-final-audit.md) for exact regression
 results, format limits and remaining manual acceptance.
 
-### Scenepack Studio (Phase 5, in development)
+### Scenepack Studio (Phase 5)
 
 The dedicated Video workspace now supports persistent projects, disk-backed
 presentation-frame indexing (including VFR), lightweight H.264/AAC proxies,
@@ -639,7 +639,7 @@ exports requiring Resolve validation.
 
 See [Scenepack Studio](docs/scenepack-studio.md) and
 [development status](DEVELOPMENT_STATUS.md) for exact milestone coverage,
-verification and outstanding Phase 5 work. Phase 6/7 are not included.
+verification and remaining manual acceptance. Phase 6/7 are not included.
 
 Scenepack's optional [local character analysis](docs/scene-models.md) now includes
 live-action YuNet/SFace and a separate anime-face/CCIP mode, explicit sized and
@@ -660,3 +660,10 @@ handoff and shared output settings are reused; every result is a new output.
 
 See [Video Workbench](docs/video-workbench.md) and the
 [Phase 5 audit](docs/phase-5-final-audit.md) for exact coverage and practical limits.
+
+Phase 5 verification: one full regression ran 104 tests (101 passed; three
+optional cases skipped), all 27 shell checks passed and all nine installed
+browser scripts passed. Real local model tests were separately enabled and
+passed with permitted fixtures; the installed optional-runtime queue path also
+passed. See [the final audit](docs/phase-5-final-audit.md) for limits and manual
+Resolve/GPU/storage/model-quality checks. No real collection was tested.
