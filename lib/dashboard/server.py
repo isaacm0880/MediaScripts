@@ -20,11 +20,12 @@ sys.path.insert(0, str(HERE))
 from jobs import Jobs
 import system_info
 import audio
+import studio
 import images
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
-MEDIA = ('image','background','audio', 'png', 'trim', 'cover', 'square')
+MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
 TOOLS = (*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
@@ -139,8 +140,8 @@ def desktop(name, data):
     global presence, presence_log
     action = data['action']
     if name == 'settings':
-        if action == 'preferences':
-            path = folders_file().with_name('utility-settings.json')
+        if action in ('preferences','chains'):
+            path = folders_file().with_name('studio-chains.json' if action=='chains' else 'utility-settings.json')
             if 'settings' in data:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as f:
@@ -251,6 +252,9 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.tool=="studio" and self.command=="GET":
+            if endpoint: return studio.serve(self,endpoint)
+            return apps["convert"].Handler.send(self,(HERE/"studio.html").read_bytes())
         if self.tool in VIDEO and self.command == 'GET':
             if endpoint.startswith(('progress/', 'status/')):
                 return apps['convert'].Handler.send(self, status(self.tool, endpoint.split('/')[-1]))
@@ -271,7 +275,7 @@ class Dashboard(BaseHTTPRequestHandler):
                     attr = 'staged' if self.tool == 'crop' else 'stage'
                     uploads[result['path']] = getattr(app, attr)
                     setattr(app, attr, None)
-                elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= 32768:
+                elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= 1048576:
                     data = json.loads(self.rfile.read(size))
                     if self.tool == 'queue':
                         result = jobs().action(data)
@@ -297,6 +301,8 @@ class Dashboard(BaseHTTPRequestHandler):
                     elif self.tool == 'audio' and data['action'] in ('tracks','preview'):
                         path = Path(data['path']).expanduser().resolve(strict=True)
                         result = audio.tracks(path) if data['action']=='tracks' else audio.process(path, data)
+                    elif self.tool=="studio" and data["action"]!="enqueue":
+                        result=studio.api(data)
                     elif data['action'] == 'enqueue':
                         result = enqueue(self.tool, data)
                     elif data['action'] == 'export':

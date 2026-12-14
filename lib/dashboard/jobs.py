@@ -116,6 +116,8 @@ class Jobs:
                 if not 1 <= len(name) <= 80:
                     raise ValueError("Enter a preset name of 1–80 characters.")
                 options = {k: v for k, v in job["data"].items() if k not in ("path", "choose")}
+                if job["tool"]=="studio":
+                    for key in ("clips","cuts","region"): options.pop(key,None)
                 with self.db:
                     self.db.execute(
                         "INSERT INTO presets VALUES (?,?)",

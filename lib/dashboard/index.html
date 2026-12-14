@@ -90,6 +90,7 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <script>
 const $=id=>document.getElementById(id);
 const tools={
+ studio:['Audio Studio','Edit waveforms, audition effects and review silence.','M2 10v4M6 6v12M10 2v20M14 7v10M18 4v16M22 10v4'],
  image:['Image converter','Resize and compress a still image to a format or file size.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5'],
  background:['Remove background','Export a transparent PNG with a local U²-Net model. Requires the optional AI runtime.','M12 3a9 9 0 1 0 0 18V3M16 4l4 4M16 10l5 5M16 16l2 2'],
  audio:['Audio extractor','Listen to individual tracks, convert audio or copy a stream.','M3 12h3l3-8 5 16 3-8h4'],
@@ -103,7 +104,7 @@ const tools={
  presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -117,7 +118,7 @@ for(const [title,color,ids] of groups){
 let presets={},lastList='';
 const exporters=()=>[...groups[0][2],...groups[1][2],...groups[2][2]];
 function sendTo(id,path){
- if(groups[0][2].includes(id)){
+ if(id==='studio'||groups[0][2].includes(id)){
   location.hash=id;route();
   const frame=$('frame-'+id);
   const load=()=>{
@@ -266,10 +267,10 @@ function route(){
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
- for(const child of $('video').children)child.hidden=true;
+ for(const child of $('video').children){child.hidden=true;if(child.id==='frame-studio'&&id!=='studio')child.contentDocument?.querySelector('audio')?.pause()}
  $('queue').hidden=id!=='queue';
  if(id==='queue')queueAction();
- else if(groups[0][2].includes(id)){
+ else if(id==='studio'||groups[0][2].includes(id)){
   let frame=$('frame-'+id);
   if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
   frame.hidden=false

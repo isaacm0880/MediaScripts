@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import audio
+import studio
 import images
 from server import apps, MEDIA, export
 
@@ -20,6 +21,8 @@ def process(tool, data, work):
     if tool in ("image", "background"):
         out = images.render(tool, Path(data["path"]), data, work, progress)
         return dict(output=str(out))
+    if tool == "studio":
+        return studio.render(data,work,progress)
     if tool == "audio":
         return audio.process(Path(data["path"]), data, work, progress)
     if tool in MEDIA:
