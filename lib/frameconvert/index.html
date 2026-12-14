@@ -22,6 +22,13 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 <main>
 <section><div id=drop><strong id=name>Drop a video here</strong><p id=details>Use Browse to open large videos directly from disk.</p></div>
 <div class=row><input id=path placeholder="Paste a local file path…" aria-label="Video path"><button id=load>Open</button><button id=browse>Browse…</button></div></section>
+<label id=workflow hidden>Settings<select id=cli>
+<option value="">Custom · start from shared defaults</option>
+<option value="audio">Resolve CLI · convert audio, keep video</option>
+<option value="video">Resolve CLI · convert video, keep audio</option>
+<option value="both">Resolve CLI · convert both</option>
+</select></label>
+<p id=configNote hidden></p>
 <div class=grid>
 <article>
 <div id=resolveVideo hidden>
@@ -59,7 +66,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 <script>
 const resolveMode=false;
 const $=id=>document.getElementById(id), msg=t=>$('msg').textContent=t;
-let meta=null,busy=false;
+let meta=null,busy=false,edited=false;
 async function api(action,data={}){
  const result=await (await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value,...data})})).json();
  if(result.error)throw Error(result.error);return result
@@ -69,6 +76,9 @@ async function task(fn){
  try{await fn()}catch(err){msg(err.message)}finally{busy=false;document.querySelector('main').inert=false;$('bar').hidden=true}
 }
 if(resolveMode){
+ $('workflow').hidden=false;
+ $('cli').onchange=settings;
+ document.querySelector('.grid').addEventListener('change',()=>edited=true);
  document.title='Resolve Converter Web';
  document.querySelector('header strong').textContent='◩ Resolve Converter';
  document.querySelector('h1').textContent='Prepare for DaVinci Resolve';
@@ -79,6 +89,10 @@ if(resolveMode){
 }
 function settings(){
  if(resolveMode){
+  const useCLI=!!$('cli').value;
+  document.querySelector('.grid').style.display=useCLI?'none':'';
+  $('configNote').hidden=!useCLI;
+  $('configNote').textContent='Uses resolve-convert.conf, including language order, subtitle and codec rules. All audio tracks are included.';
   const ext=$('container').value,mp4=ext==='mp4',silent=meta&&!meta.tracks.length;
   for(const opt of $('video').options)opt.disabled=mp4&&!['copy','h264','hevc'].includes(opt.value);
   for(const opt of $('audio').options)opt.disabled=(mp4&&opt.value.startsWith('pcm'))||(ext!=='mkv'&&opt.value==='flac');
@@ -105,11 +119,20 @@ function reset(){
 }
 async function openClip(path){
  reset();$('path').value=path;msg('Reading streams…');meta=await api('probe');
+ if(resolveMode&&!edited){
+  const cfg=meta.defaults;
+  $('container').value=['mov','mkv'].includes(cfg.CONTAINER)?cfg.CONTAINER:cfg.SUBS==='keep'?'mkv':'mov';
+  $('subs').checked=cfg.SUBS==='keep';
+  $('audio').value='pcm_s'+(['16','24','32'].includes(cfg.PCM_BITS)?cfg.PCM_BITS:'16')+'le';
+  for(const [id,val] of [['video',cfg.VIDEO_TARGET],['fps',cfg.CFR_RATE]]){
+   if([...$(id).options].some(o=>o.value===val))$(id).value=val;
+  }
+ }
  $('name').textContent=meta.name;$('details').textContent=meta.video+' · '+Math.round(meta.duration)+' s · '+meta.tracks.length+' audio tracks';
  $('track').replaceChildren(new Option(meta.tracks.length?'All audio tracks':'No audio','all'),...meta.tracks.map((t,i)=>new Option(t,i)));
  $('track').disabled=!meta.tracks.length;$('start').disabled=false;
  $('choose').checked=$('choose').disabled=meta.temporary;settings();
- msg(meta.temporary?'The browser hid the source folder. Choose a folder when converting.':'Ready. The original will be kept.')
+ msg(meta.temporary?'The browser hid the source folder. Choose a folder when converting.':(meta.defaults.OUT_DIR?'Output folder · '+meta.defaults.OUT_DIR:'Ready. The original will be kept.'))
 }
 $('profile').onchange=settings;settings();
 $('path').oninput=reset;$('path').onkeydown=e=>{if(e.key==='Enter')$('load').click()};
@@ -134,7 +157,7 @@ window.ondrop=e=>{
 };
 $('start').onclick=()=>task(async()=>{
  msg($('choose').checked?'Choose a folder in KDE…':'Starting conversion…');
- const {job}=await api('convert',{container:$('container').value,video:$('video').value,audio:$('audio').value,sample:$('sample').value,fps:$('fps').value,subs:$('subs').checked,profile:$('profile').value,quality:$('quality').value,track:$('track').value,stereo:$('mix').value==='stereo',choose:$('choose').checked});
+ const {job}=await api('convert',{cli:$('cli').value,container:$('container').value,video:$('video').value,audio:$('audio').value,sample:$('sample').value,fps:$('fps').value,subs:$('subs').checked,profile:$('profile').value,quality:$('quality').value,track:$('track').value,stereo:$('mix').value==='stereo',choose:$('choose').checked});
  let r;
  while(!r){
   await new Promise(resolve=>setTimeout(resolve,650));

@@ -14,6 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parent
 sys.path.insert(0, str(LIB / 'frameconvert'))
+sys.path.insert(0, str(LIB))
+from media_settings import cli_settings, presence_defaults, save_settings
+
 MEDIA = ('png', 'trim', 'cover', 'square')
 TOOLS = (*MEDIA, 'keyboard', 'presence')
 locks = {name: threading.Lock() for name in TOOLS}
@@ -60,13 +63,23 @@ def export(name, data):
     if not src.is_file():
         raise ValueError('Select a file.')
     folder = src.parent
-    if data.get('choose') or (app.stage and folder == Path(app.stage.name).resolve()):
+    if name == 'png':
+        configured = cli_settings('image-to-png')['OUT_DIR']
+        if configured:
+            folder = Path(configured).expanduser()
+    if data.get('choose') or (app.stage and src.parent == Path(app.stage.name).resolve()):
         pick = app.dialog('--getexistingdirectory', app.downloads if app.downloads.exists() else Path.home())
         if not pick:
             return {'message': 'Cancelled.'}
         folder = Path(pick).resolve(strict=True)
         if app.stage and folder.is_relative_to(Path(app.stage.name).resolve()):
             raise ValueError('Select a permanent folder.')
+    if name == 'png':
+        output = run('bash', str(LIB.parent/'bin/image-to-png'), '--out-dir', str(folder), '--', str(src))
+        for line in output.splitlines():
+            if '  ->  ' in line:
+                return {'message':'Saved '+line.split('  ->  ', 1)[1]}
+        return {'message':output[-500:]}
     suffix = {'trim': '-cropped.png', 'png': '.png', 'cover': '-cover.png',
               'square': '-thumbnail.jpg'}[name]
     with tempfile.TemporaryDirectory(dir=folder, prefix='.media-tools-') as tmp:
@@ -125,16 +138,23 @@ def desktop(name, data):
         if result.lower() == 'false':
             raise ValueError('KDE declined the appmenu change.')
         return {'message':'Keyboard fix '+action+'d.'}
+    if action == 'settings':
+        return presence_defaults()
+    if action in ('save','start') and 'id' in data:
+        saved = save_settings(dict(app_id=data['id'], image_key=data.get('key',''),
+                                   hide_project=data.get('hide',True)))
+        if action == 'save':
+            return dict(saved, message='Saved to desktop settings. Restart any running presence to apply.')
     if action == 'stop':
         stop_presence()
-    if action == 'start' and not (presence and presence.poll() is None):
+    if action == 'start':
+        saved = presence_defaults()
         stop_presence()
-        args = [sys.executable, '-u', str(LIB/'resolve_presence.py')]
-        if data.get('hide', True):
+        args = [sys.executable, '-u', str(LIB/'resolve_presence.py'), '--app-id', saved['app_id']]
+        if saved['hide_project']:
             args.append('--hide-project-name')
-        for option, field in [('--app-id','id'), ('--image-key','key')]:
-            if data.get(field):
-                args.append(option+'='+data[field])
+        if saved['image_key']:
+            args.append('--image-key='+saved['image_key'])
         presence_log = tempfile.TemporaryFile()
         presence = sp.Popen(args, stdout=presence_log, stderr=sp.STDOUT, stdin=sp.DEVNULL)
     if presence and presence.poll() is None:

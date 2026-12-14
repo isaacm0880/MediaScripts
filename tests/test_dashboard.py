@@ -1,6 +1,7 @@
 """Smoke tests for the local dashboard. No active KDE session needed."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -25,7 +26,7 @@ class Dashboard(unittest.TestCase):
                 '-f','lavfi','-i','sine=d=1','-i',str(cls.image),'-map','0','-map','1',
                 '-map','2','-c:v:1','copy','-disposition:v:1','attached_pic',str(cls.clip)],check=True)
         cls.proc = sp.Popen(['bash',str(ROOT/'bin/media-tools-web')],stdout=sp.PIPE,
-                            env=dict(os.environ, BROWSER='true', HOME=str(cls.folder)))
+                            env=dict(os.environ, XDG_CONFIG_HOME=str(cls.folder/'.config'), BROWSER='true', HOME=str(cls.folder)))
         cls.addClassCleanup(cls.proc.stdout.close)
         cls.addClassCleanup(cls.proc.wait)
         cls.addClassCleanup(cls.proc.terminate)
@@ -58,7 +59,7 @@ class Dashboard(unittest.TestCase):
             self.assertTrue(file.is_file(),r)
             dims=sp.check_output(['magick','identify','-format','%wx%h',str(file)]).decode()
             self.assertEqual(dims,{'png':'140x110','trim':'120x90','square':'110x110','cover':'140x110'}[tool])
-        self.assertTrue((self.folder/'border (1).png').exists())
+        self.assertTrue((self.folder/'border (2).png').exists())
 
     def test_video(self):
         for tool in ('convert','resolve','crop'):
@@ -75,6 +76,55 @@ class Dashboard(unittest.TestCase):
             self.assertIn('output',result or {})
             self.assertTrue(Path(result['output']).is_file())
 
+    def test_shared_presence(self):
+        import sys
+        from unittest.mock import patch
+        sys.path.insert(0,str(ROOT/'lib'))
+        import media_settings
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.folder/'.config')):
+            path=media_settings.presence_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(dict(extra=42)))
+            media_settings.save_settings(dict(app_id='1234567890123456789',image_key='logo',hide_project=True))
+            loaded=self.api('/presence/api',action='settings')
+            self.assertEqual(loaded['app_id'],'1234567890123456789')
+            self.assertTrue(loaded['hide_project'])
+            self.assertEqual(loaded['image_key'],'logo')
+            self.api('/presence/api',action='save',id='98765',key='other',hide=False)
+            self.assertEqual(media_settings.load_settings(),
+                             dict(app_id='98765',image_key='other',hide_project=False,extra=42))
+            with self.assertRaises(ValueError):
+                media_settings.save_settings(dict(app_id='invalid',image_key='',hide_project=True))
+            self.assertEqual(media_settings.load_settings()['app_id'],'98765')
+
+    def test_shared_cli(self):
+        config=self.folder/'.config/media-tools'
+        config.mkdir(parents=True,exist_ok=True)
+        out=self.folder/'output folder'
+        out.mkdir()
+        self.addCleanup(shutil.rmtree,config)
+        (config/'resolve-convert.conf').write_text(
+            'OUT_DIR="$HOME/output folder"\nPCM_BITS=24\nCONTAINER=mkv\nOUT_SUFFIX=" - Shared"\n')
+        (config/'video-remove-borders.conf').write_text('ENCODER=x264\nQUALITY=19\n')
+        (config/'image-to-png.conf').write_text('OUT_DIR="$HOME/output folder"\n')
+        defaults=self.api('/resolve/api',action='probe',path=str(self.clip))['defaults']
+        self.assertEqual(defaults['PCM_BITS'],'24')
+        self.assertEqual(defaults['CONTAINER'],'mkv')
+        job=self.api('/resolve/api',action='convert',path=str(self.clip),cli='audio')['job']
+        for _ in range(100):
+            time.sleep(.1)
+            result=self.api('/resolve/status/'+job)['result']
+            if result: break
+        self.assertEqual(result.get('output'),str(out/'clip - Shared.mkv'),result)
+        codec=sp.check_output(['ffprobe','-v','error','-select_streams','a:0','-show_entries',
+                               'stream=codec_name','-of','csv=p=0',result['output']]).decode().strip()
+        self.assertEqual(codec,'pcm_s24le')
+        self.api('/png/api',action='export',path=str(self.image))
+        self.assertTrue((out/'border.png').exists())
+        crop=self.api('/crop/api',action='analyse',path=str(self.clip))['defaults']
+        self.assertEqual((crop['ENCODER'],crop['QUALITY']),('x264','19'))
+
+
 class DesktopControls(unittest.TestCase):
     def test_kde_and_presence(self):
         from unittest.mock import patch, Mock
@@ -88,8 +138,13 @@ class DesktopControls(unittest.TestCase):
                 self.assertEqual(call.call_args.args[-2:],('org.kde.kded6.'+method,'appmenu'))
         worker=Mock()
         worker.poll.return_value=None
-        with patch.object(dashboard.sp,'Popen',return_value=worker) as launch:
+        with patch.object(dashboard.sp,'Popen',return_value=worker) as launch, \
+                patch.object(dashboard,'presence_defaults',return_value=dict(
+                    app_id='1234',image_key='logo',hide_project=True)):
+
             self.assertTrue(dashboard.desktop('presence',dict(action='start'))['running'])
             self.assertIn('--hide-project-name',launch.call_args.args[0])
+            self.assertIn('1234',launch.call_args.args[0])
+            self.assertIn('--image-key=logo',launch.call_args.args[0])
             dashboard.desktop('presence',dict(action='stop'))
             worker.terminate.assert_called_once()

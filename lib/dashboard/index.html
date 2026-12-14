@@ -33,11 +33,12 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <label><input type="checkbox" id="choose"> Choose output folder</label>
 <p>Browse saves beside the original by default. If a drop hides the path, choose a folder when exporting.</p>
 </div>
-<div id="rpc">
-<label>Discord application ID<input id="app" placeholder="Use bundled ID"></label>
-<label>Image key<input id="key" placeholder="Optional"></label>
+<div id="rpc"><p id="presenceStatus" role="status"></p>
+<label>Discord application ID<input id="app" maxlength="25" placeholder="Use bundled ID"></label>
+<label>Image key<input id="key" maxlength="128" placeholder="Optional"></label>
 <label><input type="checkbox" id="hide" checked> Hide project name</label>
-<p>Starting shares Resolve activity with Discord. Stop controls only the worker started here. Closing this tab leaves the server running.</p>
+<div class="row"><button id="save">Save settings</button><button id="reload">Reload settings</button></div>
+<p>Settings are shared with the desktop app. Starting shares Resolve activity with Discord. Stop controls only the worker started here. Closing this tab leaves the server running.</p>
 </div>
 <div class="row"><button class="primary" id="run"></button><button id="secondary"></button></div>
 </fieldset><p role="status" id="message"></p>
@@ -48,7 +49,7 @@ const tools={
  crop:['Framecut','Detect black bars and crop to a preset or custom frame.','M6 2v16h16M2 6h16v16'],
  convert:['FrameConvert','Convert video formats and select audio tracks.','M3 7h17l-4-4M21 17H4l4 4'],
  resolve:['Resolve Converter','Prepare footage for editing or fix missing audio.','M3 4h18v16H3zM9 8l7 4-7 4z'],
- png:['Image to PNG','Convert the first frame or layer to PNG.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1'],
+ png:['Image to PNG','Convert images and GIMP projects to PNG.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1'],
  trim:['Trim image','Remove uniform edges and save the first frame as PNG.','M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z'],
  cover:['Extract cover','Save embedded artwork at its original dimensions as PNG.','M3 3h18v18H3zM18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M12 12h.1'],
  square:['Square cover','Centre-crop embedded artwork to a square JPEG.','M3 3h18v18H3zM10 15V8l6-1v7M10 15a2 2 0 1 1-2-2h2'],
@@ -85,9 +86,9 @@ function route(){
   const media=groups[1][2].includes(id);
   $('utility').hidden=false;$('heading').textContent=tools[id][0];$('description').textContent=tools[id][1];
   $('files').hidden=!media;$('fuzz').hidden=id!=='trim';$('rpc').hidden=id!=='presence';
-  $('run').textContent=media?'Export image':id==='presence'?'Start presence':'Enable fix';
+  $('run').textContent=media?'Export image':id==='presence'?'Save & start':'Enable fix';
   $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
-  paint();if(id==='presence')refresh()
+  paint();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
  }
  window.scrollTo(0,0)
 }
@@ -102,9 +103,22 @@ async function task(fn){
  try{s.message=await fn(id,s)}catch(e){s.message=e.message}
  finally{s.busy=false;if(current===id)paint()}
 }
+function fillPresence(r){
+ $('app').value=r.app_id;$('key').value=r.image_key;$('hide').checked=r.hide_project;
+ state('presence').dirty=false
+}
+function loadPresence(){
+ task(async id=>{fillPresence(await request(id,{action:'settings'}));return 'Desktop settings loaded.'})
+}
+for(const id of ['app','key','hide'])$(id).oninput=()=>state('presence').dirty=true;
+$('reload').onclick=loadPresence;
+$('save').onclick=()=>task(async id=>{
+ const r=await request(id,{action:'save',id:$('app').value,key:$('key').value,hide:$('hide').checked});
+ fillPresence(r);return r.message
+});
 async function refresh(){
  if(current!=='presence'||state('presence').busy)return;
- try{const r=await request('presence',{action:'status'});if(current==='presence'&&!state(current).busy)$('message').textContent=r.message}catch{}
+ try{const r=await request('presence',{action:'status'});if(current==='presence'&&!state(current).busy)$('presenceStatus').textContent=r.message}catch{}
 }
 $('path').oninput=e=>state(current).path=e.target.value;
 $('choose').onchange=e=>state(current).choose=e.target.checked;
@@ -112,7 +126,10 @@ $('pick').onclick=()=>task(async(id,s)=>{const r=await request(id,{action:'pick'
 function execute(second){
  task(async(id,s)=>{
   const action=id==='keyboard'?(second?'disable':'enable'):id==='presence'?(second?'stop':'start'):'export';
-  const r=await request(id,{action,path:s.path.trim(),tolerance:$('tolerance').value,choose:s.choose,hide:$('hide').checked,id:$('app').value,key:$('key').value});
+  const payload={action,path:s.path.trim(),tolerance:$('tolerance').value,choose:s.choose};
+  if(action==='start'&&s.dirty)Object.assign(payload,{hide:$('hide').checked,id:$('app').value,key:$('key').value});
+  const r=await request(id,payload);
+  if(action==='start')fillPresence(await request(id,{action:'settings'}));
   return r.message
  })
 }

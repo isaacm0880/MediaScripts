@@ -320,3 +320,25 @@ Keep the terminal open and press Ctrl+C after exports finish to stop the server.
 The dashboard binds to 127.0.0.1 on a random port. It requires no Python
 packages beyond the standard library. Install FFmpeg, ImageMagick and KDialog
 for media processing and the desktop picker.
+
+### Shared settings
+
+Discord Presence reads and writes the desktop app's
+`~/.config/resolve-discord-presence/portable.json` (or the equivalent under
+`XDG_CONFIG_HOME`). **Save settings** updates the application ID, image key
+and project visibility without starting Discord activity. **Reload settings**
+reads desktop changes. Restart an active worker to apply changes. The web
+and tray controls each manage only the worker they started.
+
+The web tools read the same trusted Bash configurations as the CLI.
+They leave the files intact. Web form overrides apply to the current session.
+
+- Framecut runs the existing detector and encoder, loading encoder, quality
+  and output defaults when opening a video.
+- Resolve Converter loads compatible defaults in Custom mode. For full CLI
+  behaviour, including automatic codec choices and subtitle sidecars, choose
+  a **Resolve CLI** mode under Settings. These modes use the CLI's noninteractive
+  rules and show a busy indicator. Select MKV in the config if copying a stream
+  incompatible with MOV.
+- Image to PNG uses the installed CLI, including its GIMP and output settings.
+  Selecting an export directory overrides a configured location for that job.

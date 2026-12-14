@@ -57,6 +57,7 @@ progress{width:100%;height:12px;accent-color:#aff581}
 <script>
 const $=id=>document.getElementById(id), c=document.querySelector('canvas'), ctx=c.getContext('2d'), edges=['l','r','t','b'];
 let info,img,after=false,crop='',busy=false;
+let configured=false;
 let stagedPath='';
 function reset(){
  $('progress').hidden=true;
@@ -149,10 +150,17 @@ window.addEventListener('drop',async e=>{
 function analyse(){reset();task('Checking borders across the clip…',async()=>{
  $('progress').removeAttribute('value');$('progress').hidden=false;
  info=await api('analyse');$('status').textContent=info.status;$('path').value=info.path;
+ if(!configured){
+  const cfg=info.defaults;
+  if([...$('encoder').options].some(o=>o.value===cfg.ENCODER))$('encoder').value=cfg.ENCODER;
+  $('quality').value=cfg.QUALITY||($('encoder').value==='x264'?16:18);
+ }
+ if(info.defaults.OUT_DIR&&info.path!==stagedPath)$('exportBtn').textContent='Export to '+info.defaults.OUT_DIR;
  $('ratio').disabled=false;applyRatio()
  $('progress').hidden=true;return frame()
 })}
 $('pick').onclick=async()=>{let path;await task('Choose a video in KDE…',async()=>{path=(await api('pick')).path;return 'Selection cancelled'});if(path){$('path').value=path;analyse()}};
+for(const id of ['encoder','quality'])$(id).addEventListener('input',()=>configured=true);
 $('path').oninput=reset;$('analyse').onclick=analyse;
 $('mode').onclick=()=>{after=!after;$('mode').textContent=after?'Show original':'Show cropped';draw()};
 $('seek').onchange=()=>task('Reading frame…',frame);

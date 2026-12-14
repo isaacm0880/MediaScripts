@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Portable desktop controls for Resolve Discord Presence."""
-import json
 import os
 from pathlib import Path
 import re
@@ -26,23 +25,7 @@ except ImportError:
         sys.exit(message)
 
 
-CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-CONFIG = CONFIG / "resolve-discord-presence" / "portable.json"
-
-
-def load_settings():
-    try:
-        settings = json.loads(CONFIG.read_text())
-        return settings if isinstance(settings, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def save_settings(settings):
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=CONFIG.parent, delete=False) as file:
-        json.dump(settings, file)
-    Path(file.name).replace(CONFIG)
+from media_settings import load_settings, save_settings, presence_defaults
 
 
 class Presence:
@@ -53,6 +36,7 @@ class Presence:
         self.log = tempfile.TemporaryFile()
 
     def start(self):
+        self.settings = load_settings()
         self.stop()
         self.log.seek(0)
         self.log.truncate()
@@ -145,6 +129,11 @@ class PresenceWindow(QtWidgets.QWidget):
         self.tray.show()
 
     def show_settings(self):
+        if not self.isVisible():
+            saved = presence_defaults()
+            self.app_id.setText(saved['app_id'])
+            self.image_key.setText(saved['image_key'])
+            self.show_project.setChecked(not saved['hide_project'])
         self.showNormal()
         self.raise_()
         self.activateWindow()

@@ -8,6 +8,9 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parent
+import sys
+sys.path.insert(0, str(ROOT.parent))
+from media_settings import cli_settings
 TOOL = ['bash', str(ROOT.parent.parent/'bin/video-remove-borders')]
 lock = threading.Lock()
 downloads = Path.home() / 'Downloads'
@@ -73,6 +76,8 @@ def process(data, key=None):
     path = Path(data['path']).expanduser().resolve(strict=True)
     if not path.is_file() or '\n' in str(path):
         raise ValueError('Choose a regular video file.')
+    config=cli_settings('video-remove-borders')
+    ffprobe=config['FFPROBE'] or 'ffprobe'
     if data['action']=='analyse':
         report=run(*TOOL,'--analyze','--',str(path)).stdout
         result=re.search(r'== Result: (\w+) ==\s+Source:\s+(\d+)x(\d+)',report)
@@ -80,8 +85,8 @@ def process(data, key=None):
             raise ValueError(report[-800:])
         status,w,h=result.groups()
         crop=re.search(r'Proposed crop:\s+crop=(\d+:\d+:\d+:\d+)',report)
-        duration=run('ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(path)).stdout
-        meta=run('ffprobe','-v','error','-select_streams','V:0','-show_entries','stream=sample_aspect_ratio:stream_side_data=rotation','-of','json',str(path))
+        duration=run(ffprobe,'-v','error','-show_entries','format=duration','-of','csv=p=0',str(path)).stdout
+        meta=run(ffprobe,'-v','error','-select_streams','V:0','-show_entries','stream=sample_aspect_ratio:stream_side_data=rotation','-of','json',str(path))
         stream=json.loads(meta.stdout)['streams'][0]
         ratio=stream.get('sample_aspect_ratio','')
         sar=1
@@ -90,11 +95,11 @@ def process(data, key=None):
             sar=a/b
             if any(x.get('rotation',0)%180 for x in stream.get('side_data_list',[])):
                 sar=1/sar
-        return dict(sar=sar,status=status,w=int(w),h=int(h),crop=crop[1] if crop else '',
+        return dict(defaults={k:config[k] for k in ('ENCODER','QUALITY','OUT_DIR')},sar=sar,status=status,w=int(w),h=int(h),crop=crop[1] if crop else '',
                     seconds=float(duration),path=str(path))
     if data['action']=='frame':
         seconds=float(data['time'])
-        jpg=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-ss',str(seconds),'-i',str(path),
+        jpg=subprocess.check_output([config['FFMPEG'] or 'ffmpeg','-nostdin','-v','error','-ss',str(seconds),'-i',str(path),
             '-map','0:V:0','-frames:v','1','-vf','scale=min(1280\\,iw):-2','-q:v','3','-f','mjpeg','-'])
         if not jpg:
             raise ValueError('No frame here. Try an earlier position.')
@@ -102,7 +107,7 @@ def process(data, key=None):
     if data['action']=='export':
         if not re.fullmatch(r'\d{1,6}(:\d{1,6}){3}',data['crop']):
             raise ValueError('Invalid crop')
-        destination=path.parent
+        destination=Path(config["OUT_DIR"]).expanduser() if config["OUT_DIR"] else path.parent
         if staged and path.parent==Path(staged.name).resolve():
             if not shutil.which('kdialog'):
                 raise ValueError('Install kdialog to choose an export folder, or paste the original file path.')
@@ -116,7 +121,7 @@ def process(data, key=None):
             destination=Path(choice.stdout.rstrip('\n')).resolve(strict=True)
             if not destination.is_dir() or destination.is_relative_to(path.parent):
                 raise ValueError('Select a folder outside the temporary clip directory.')
-        probe=run('ffprobe','-v','error','-select_streams','V:0','-show_entries',
+        probe=run(ffprobe,'-v','error','-select_streams','V:0','-show_entries',
                   'format=duration:stream=nb_frames,avg_frame_rate','-of','json',str(path))
         meta=json.loads(probe.stdout)
         duration=meta.get('format',{}).get('duration','')

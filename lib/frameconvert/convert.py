@@ -4,6 +4,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import sys
+LIB = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(LIB))
+from media_settings import cli_settings
 resolve_mode = '--resolve' in sys.argv
 lock = threading.Lock()
 stage = None
@@ -20,8 +23,9 @@ profiles = {
     'gpu265': ('mp4','hevc_vaapi','aac')
 }
 
-def probe(path):
-    p=sp.run(['ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)],capture_output=True,text=True)
+def probe(path,config=None):
+    config=config or {}
+    p=sp.run([config.get('FFPROBE') or 'ffprobe','-v','error','-show_streams','-show_format','-of','json',str(path)],capture_output=True,text=True)
     if p.returncode:
         raise ValueError(p.stderr[-500:] or 'Cannot open video.')
     j=json.loads(p.stdout)
@@ -70,7 +74,8 @@ def drop(req,n):
 
 def convert(path,meta,d):
     global progress
-    folder=path.parent
+    cfg=cli_settings('resolve-convert') if resolve_mode else {}
+    folder=Path(cfg['OUT_DIR']).expanduser() if cfg.get('OUT_DIR') else path.parent
     if meta['temporary'] or d.get('choose'):
         pick=dialog('--getexistingdirectory', downloads if meta['temporary'] else folder)
         if not pick:
@@ -78,7 +83,18 @@ def convert(path,meta,d):
         folder=Path(pick).resolve(strict=True)
         if stage and folder.is_relative_to(Path(stage.name).resolve()):
             raise ValueError('Choose a permanent folder.')
-    cmd=['ffmpeg','-nostdin','-hide_banner','-v','error','-progress','pipe:1']
+    if resolve_mode and d.get('cli'):
+        mode={'audio':'--audio-only','video':'--video-only','both':'--both'}[d['cli']]
+        progress={'message':'Running Resolve CLI with shared settings…'}
+        proc=sp.run(['bash',str(LIB.parent/'bin/resolve-convert'),mode,'--yes',
+                     '--out-dir',str(folder),'--',str(path)],stdin=sp.DEVNULL,
+                    stdout=sp.PIPE,stderr=sp.STDOUT,text=True,errors='replace')
+        out=next((line.split('CONVERSION COMPLETE: ',1)[1] for line in proc.stdout.splitlines()
+                  if 'CONVERSION COMPLETE: ' in line),None)
+        if proc.returncode or not out:
+            raise ValueError(proc.stdout[-1000:] or 'No output written.')
+        return dict(output=out,audio=len(probe(Path(out),cfg)['tracks']))
+    cmd=[cfg.get('FFMPEG') or 'ffmpeg','-nostdin','-hide_banner','-v','error','-progress','pipe:1']
     if resolve_mode:
         from resolve_options import build
         ext,args,count=build(path,meta,d)
@@ -140,10 +156,10 @@ def convert(path,meta,d):
                 log.seek(max(0,log.tell()-1100))
                 raise ValueError(log.read().decode(errors='replace') or 'Encoder failed.')
         progress={'message':'Verifying streams…'}
-        if len(probe(target)['tracks'])!=count:
+        if len(probe(target,cfg)['tracks'])!=count:
             raise ValueError('Audio verification failed.')
         for i in range(10000):
-            output=folder/(path.stem+(' - Resolve' if resolve_mode else '-converted')+(f'-{i}' if i else '')+'.'+ext)
+            output=folder/(path.stem+((cfg['OUT_SUFFIX'] or ' - Resolve') if resolve_mode else '-converted')+(f'-{i}' if i else '')+'.'+ext)
             try:
                 fd=os.open(output,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o644)
             except FileExistsError:
@@ -171,7 +187,9 @@ def handle(d):
     path=Path(d['path']).expanduser().resolve(strict=True)
     if not path.is_file():
         raise ValueError('Choose a video file.')
-    meta=probe(path)
+    cfg=cli_settings('resolve-convert') if resolve_mode else {}
+    meta=probe(path,cfg)
+    meta['defaults']={k:v for k,v in cfg.items() if k not in ('FFMPEG','FFPROBE')}
     if action=='probe':
         return meta
     if action=='convert':
