@@ -6,7 +6,7 @@ from urllib.parse import unquote
 import sys
 LIB = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LIB))
-from media_settings import cli_settings
+from media_settings import cli_settings, destination, web_folder
 resolve_mode = '--resolve' in sys.argv
 lock = threading.Lock()
 stage = None
@@ -75,9 +75,10 @@ def drop(req,n):
 def convert(path,meta,d):
     global progress
     cfg=cli_settings('resolve-convert') if resolve_mode else {}
-    folder=Path(cfg['OUT_DIR']).expanduser() if cfg.get('OUT_DIR') else path.parent
-    if meta['temporary'] or d.get('choose'):
-        pick=dialog('--getexistingdirectory', downloads if meta['temporary'] else folder)
+    folder=destination('resolve' if resolve_mode else 'convert',path,cfg.get('OUT_DIR'),
+                       meta['temporary'],d.get('choose'))
+    if folder is None:
+        pick=dialog('--getexistingdirectory', downloads if meta['temporary'] else path.parent)
         if not pick:
             return dict(cancelled=True)
         folder=Path(pick).resolve(strict=True)
@@ -190,6 +191,7 @@ def handle(d):
     cfg=cli_settings('resolve-convert') if resolve_mode else {}
     meta=probe(path,cfg)
     meta['defaults']={k:v for k,v in cfg.items() if k not in ('FFMPEG','FFPROBE')}
+    meta['savedFolder']=web_folder('resolve' if resolve_mode else 'convert')
     if action=='probe':
         return meta
     if action=='convert':

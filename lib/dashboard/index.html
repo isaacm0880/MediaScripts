@@ -18,10 +18,19 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 .primary{background:#b2f581;color:#172111}section{max-width:760px;margin:auto}label,section p,.row{display:block;margin:18px 0}
 .row{display:flex;gap:10px;align-items:center}#zone{border:1px dashed #536064;border-radius:12px;padding:32px 12px;text-align:center}
 #zone.over{border-color:#b2f581;background:#202c20}#message{white-space:pre-wrap;color:#cce7bb}fieldset{border:none;padding:0;margin:0;min-width:0}
-@media(max-width:630px){header{gap:10px}header small{display:none}select{max-width:48vw}.row{flex-wrap:wrap}}
+@media(max-width:630px){header{gap:8px;padding:0 8px}header a{font-size:15px}header select{flex:1;padding:8px}header small{display:none}select{max-width:48vw}.row{flex-wrap:wrap}}
 </style>
-<header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><small>● Local processing</small></header>
+<header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><a href="#settings" style="font:inherit;letter-spacing:0">Settings</a><small>● Local processing</small></header>
 <main id="home"><h1>Media tools</h1></main>
+<main id="settings" hidden><section>
+<h1>Export folders</h1>
+<p>Set one default for all web tools, then override it for individual tools. Leave a field blank to inherit the default.</p>
+<fieldset id="folderFields" disabled>
+<div id="folderRows"></div>
+<p>Clearing the default restores the existing CLI or source folder behaviour. Choosing a folder during export overrides these settings once.</p>
+<div class="row"><button class="primary" id="saveFolders">Save folders</button><button id="reloadFolders">Reload</button></div>
+</fieldset><p role="status" id="folderStatus"></p>
+</section></main>
 <div id="video"></div>
 <main id="utility" hidden><section>
 <h1 id="heading"></h1><p id="description"></p>
@@ -31,7 +40,7 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <div class="row"><input id="path" placeholder="Local file path" aria-label="Local file path"><button id="pick">Browse…</button></div>
 <label id="fuzz">Border tolerance <input id="tolerance" type="number" min="0" max="30" value="8" style="width:85px"> %</label>
 <label><input type="checkbox" id="choose"> Choose output folder</label>
-<p>Browse saves beside the original by default. If a drop hides the path, choose a folder when exporting.</p>
+<p id="outputHint">Set a default export folder in Settings.</p>
 </div>
 <div id="rpc"><p id="presenceStatus" role="status"></p>
 <label>Discord application ID<input id="app" maxlength="25" placeholder="Use bundled ID"></label>
@@ -67,6 +76,42 @@ for(const [title,color,ids] of groups){
   grid.append(a)
  }
 }
+tools.settings=['Export folders'];
+$('nav').add(new Option('Settings','settings'));
+const folderKeys=['default',...groups[0][2],...groups[1][2]];
+let folders={};
+for(const id of folderKeys){
+ const label=document.createElement('label');
+ label.textContent=id==='default'?'Default for all tools':tools[id][0];
+ label.htmlFor='folder-'+id;
+ const row=document.createElement('div');row.className='row';
+ const input=document.createElement('input');input.id=label.htmlFor;
+ input.placeholder=id==='default'?'~/Videos/Exports':'Use default';
+ const pick=document.createElement('button');pick.textContent='Browse…';
+ pick.onclick=async()=>{
+  try{const r=await request('settings',{action:'pick'});if(r.path)input.value=r.path}
+  catch(e){$('folderStatus').textContent=e.message}
+ };
+ row.append(input,pick);$('folderRows').append(label,row)
+}
+function outputHint(){
+ if(!groups[1][2].includes(current))return;
+ const path=folders[current]||folders.default;
+ $('outputHint').textContent=path?'Default export folder · '+path:'Use the configured CLI or source folder. Hidden paths prompt on export.'
+}
+async function folderAction(save=false){
+ $('folderFields').disabled=true;
+ const values=Object.fromEntries(folderKeys.map(k=>[k,$('folder-'+k).value.trim()]));
+ try{
+  folders=(await request('settings',save?{action:'save',folders:values}:{action:'load'})).folders;
+  for(const k of folderKeys)$('folder-'+k).value=folders[k];
+  for(const frame of $('video').children)frame.contentWindow.postMessage({folders},location.origin);
+  outputHint();$('folderStatus').textContent=save?'Export folders saved.':'';
+ }catch(e){$('folderStatus').textContent=e.message}
+ finally{$('folderFields').disabled=false}
+}
+$('saveFolders').onclick=()=>folderAction(true);
+$('reloadFolders').onclick=()=>folderAction();
 const states={};let current='home';
 function state(id){return states[id]??={path:'',message:'',busy:false,choose:false}}
 function paint(){
@@ -76,19 +121,19 @@ function paint(){
 function route(){
  let id=location.hash.slice(1);if(!Object.hasOwn(tools,id))id='home';
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
- $('home').hidden=id!=='home';$('utility').hidden=true;
+ $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
  for(const child of $('video').children)child.hidden=true;
  if(groups[0][2].includes(id)){
   let frame=$('frame-'+id);
   if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
   frame.hidden=false
- }else if(id!=='home'){
+ }else if(id!=='home'&&id!=='settings'){
   const media=groups[1][2].includes(id);
   $('utility').hidden=false;$('heading').textContent=tools[id][0];$('description').textContent=tools[id][1];
   $('files').hidden=!media;$('fuzz').hidden=id!=='trim';$('rpc').hidden=id!=='presence';
   $('run').textContent=media?'Export image':id==='presence'?'Save & start':'Enable fix';
   $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
-  paint();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
+  paint();outputHint();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
  }
  window.scrollTo(0,0)
 }
@@ -148,5 +193,5 @@ window.ondrop=e=>{
   s.path=path;return 'Ready to export.'
  })
 };
-$('nav').onchange=()=>location.hash=$('nav').value;window.onhashchange=route;route();setInterval(refresh,4000);
+$('nav').onchange=()=>location.hash=$('nav').value;window.onhashchange=route;route();folderAction();setInterval(refresh,4000);
 </script></html>

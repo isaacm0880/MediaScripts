@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = Path(__file__).resolve().parent
 import sys
 sys.path.insert(0, str(ROOT.parent))
-from media_settings import cli_settings
+from media_settings import cli_settings, destination as export_folder, web_folder
 TOOL = ['bash', str(ROOT.parent.parent/'bin/video-remove-borders')]
 lock = threading.Lock()
 downloads = Path.home() / 'Downloads'
@@ -95,7 +95,7 @@ def process(data, key=None):
             sar=a/b
             if any(x.get('rotation',0)%180 for x in stream.get('side_data_list',[])):
                 sar=1/sar
-        return dict(defaults={k:config[k] for k in ('ENCODER','QUALITY','OUT_DIR')},sar=sar,status=status,w=int(w),h=int(h),crop=crop[1] if crop else '',
+        return dict(savedFolder=web_folder('crop'),defaults={k:config[k] for k in ('ENCODER','QUALITY','OUT_DIR')},sar=sar,status=status,w=int(w),h=int(h),crop=crop[1] if crop else '',
                     seconds=float(duration),path=str(path))
     if data['action']=='frame':
         seconds=float(data['time'])
@@ -107,8 +107,9 @@ def process(data, key=None):
     if data['action']=='export':
         if not re.fullmatch(r'\d{1,6}(:\d{1,6}){3}',data['crop']):
             raise ValueError('Invalid crop')
-        destination=Path(config["OUT_DIR"]).expanduser() if config["OUT_DIR"] else path.parent
-        if staged and path.parent==Path(staged.name).resolve():
+        temporary=staged and path.parent==Path(staged.name).resolve()
+        destination=export_folder('crop',path,config['OUT_DIR'],temporary,data.get('choose'))
+        if destination is None:
             if not shutil.which('kdialog'):
                 raise ValueError('Install kdialog to choose an export folder, or paste the original file path.')
             choice=subprocess.run(['kdialog','--title','Framecut — Choose export folder',
@@ -119,7 +120,7 @@ def process(data, key=None):
             if choice.returncode or not choice.stdout.strip():
                 raise ValueError('Could not open the KDE folder picker.')
             destination=Path(choice.stdout.rstrip('\n')).resolve(strict=True)
-            if not destination.is_dir() or destination.is_relative_to(path.parent):
+            if not destination.is_dir() or (staged and destination.is_relative_to(Path(staged.name).resolve())):
                 raise ValueError('Select a folder outside the temporary clip directory.')
         probe=run(ffprobe,'-v','error','-select_streams','V:0','-show_entries',
                   'format=duration:stream=nb_frames,avg_frame_rate','-of','json',str(path))

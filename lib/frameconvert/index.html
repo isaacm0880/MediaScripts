@@ -60,7 +60,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 <label>Channels<select id=mix><option value=stereo>Stereo</option><option value=keep>Keep source channels</option></select></label>
 <p id=sound></p></article>
 </div>
-<footer><label><input type=checkbox id=choose> Choose export folder</label><button id=start disabled>Convert video</button></footer>
+<p id="folderHint" style="overflow-wrap:anywhere"></p><footer><label><input type=checkbox id=choose> Choose export folder</label><button id=start disabled>Convert video</button></footer>
 </main>
 <p id=msg role=status>By default, converted files are saved beside the original.</p><progress hidden id=bar max=100></progress>
 <script>
@@ -114,7 +114,7 @@ function settings(){
  $('sound').textContent=silent?'No audio in the source. Output will be silent.':(keep?'48 kHz audio. Keep surround or mix down to stereo.':'48 kHz stereo at 192 kbps per track.');
 }
 function reset(){
- meta=null;$('start').disabled=true;$('name').textContent='Drop a video here';$('details').textContent='Open a file to see its tracks.';
+ meta=null;$('folderHint').textContent='';$('start').disabled=true;$('name').textContent='Drop a video here';$('details').textContent='Open a file to see its tracks.';
  $('track').replaceChildren(new Option('Open a video first'));$('track').disabled=true;$('choose').disabled=false;$('choose').checked=false;settings();msg('')
 }
 async function openClip(path){
@@ -131,9 +131,18 @@ async function openClip(path){
  $('name').textContent=meta.name;$('details').textContent=meta.video+' · '+Math.round(meta.duration)+' s · '+meta.tracks.length+' audio tracks';
  $('track').replaceChildren(new Option(meta.tracks.length?'All audio tracks':'No audio','all'),...meta.tracks.map((t,i)=>new Option(t,i)));
  $('track').disabled=!meta.tracks.length;$('start').disabled=false;
- $('choose').checked=$('choose').disabled=meta.temporary;settings();
- msg(meta.temporary?'The browser hid the source folder. Choose a folder when converting.':(meta.defaults.OUT_DIR?'Output folder · '+meta.defaults.OUT_DIR:'Ready. The original will be kept.'))
+ showFolder(meta.savedFolder);settings();msg('Ready. The original will be kept.')
 }
+function showFolder(saved){
+ if(!meta)return;
+ const mustAsk=meta.temporary&&!saved;
+ $('choose').checked=$('choose').disabled=mustAsk;
+ $('folderHint').textContent=mustAsk?'Choose a folder at export.':'Export folder · '+(saved||meta.defaults.OUT_DIR||'Beside original')
+}
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent||!e.data?.folders)return;
+ const f=e.data.folders;showFolder(f[resolveMode?'resolve':'convert']||f.default)
+});
 $('profile').onchange=settings;settings();
 $('path').oninput=reset;$('path').onkeydown=e=>{if(e.key==='Enter')$('load').click()};
 $('load').onclick=()=>task(()=>openClip($('path').value.trim()));

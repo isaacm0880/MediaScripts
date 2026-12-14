@@ -26,7 +26,7 @@ progress{width:100%;height:12px;accent-color:#aff581}
 <p id="msg" role=status>Choose a video to detect its borders. Your original stays untouched.</p>
 <progress id="progress" aria-label="Crop progress" max="100" hidden></progress>
 <main><section>
-<div id="stage"><div id="empty"><strong>Drop a video here</strong><br>or use Browse to open it directly<br><small>If the path is hidden, choose a folder at export</small></div><canvas hidden></canvas></div>
+<div id="stage"><div id="empty"><strong>Drop a video here</strong><br>or use Browse to open it directly<br><small>Set a default export folder in MediaScripts Web</small></div><canvas hidden></canvas></div>
 <footer><span id="size">Frame preview</span><button id="mode" disabled>Show cropped</button></footer>
 <label>Preview position <small id="pos"></small><input aria-label="Preview position" id="seek" type=range min=0 max=95 value=35 disabled></label>
 </section><aside>
@@ -52,14 +52,27 @@ progress{width:100%;height:12px;accent-color:#aff581}
 <div class=row><label>Top<input id="t" type=number min=0 step=2 value=0></label><label>Bottom<input id="b" type=number min=0 step=2 value=0></label></div>
 <label>Encoder<select id="encoder"><option value="vaapi-hevc">GPU · HEVC (VA-API)</option><option value="vaapi-h264">GPU · H.264 (VA-API)</option><option value="x264">CPU · H.264</option><option value="x265">CPU · HEVC</option></select></label>
 <div class=row><label>Container<select id="container"><option>mkv</option><option>mp4</option><option>mov</option></select></label><label>QP / CRF<input type=number id="quality" min=1 max=51 value=18></label></div>
-<button class=primary id="exportBtn" disabled>Export beside original</button>
+<label><input style="width:auto" type="checkbox" id="choose"> Choose export folder</label>
+<p id="folderHint"></p><button class=primary id="exportBtn" disabled>Export beside original</button>
 </aside></main>
 <script>
 const $=id=>document.getElementById(id), c=document.querySelector('canvas'), ctx=c.getContext('2d'), edges=['l','r','t','b'];
 let info,img,after=false,crop='',busy=false;
 let configured=false;
 let stagedPath='';
+function showFolder(saved){
+ if(!info)return;
+ const ask=info.path===stagedPath&&!saved;
+ $('choose').checked=$('choose').disabled=ask;
+ $('folderHint').style.overflowWrap='anywhere';
+ $('folderHint').textContent=ask?'Choose a folder at export.':'Export folder · '+(saved||info.defaults.OUT_DIR||'Beside original');
+ $('exportBtn').textContent='Export video'
+}
+window.addEventListener('message',e=>{
+ if(e.origin===location.origin&&e.source===parent&&e.data?.folders)showFolder(e.data.folders.crop||e.data.folders.default)
+});
 function reset(){
+ $('folderHint').textContent='';
  $('progress').hidden=true;
  $('ratio').value='auto';$('ratio').disabled=true;
  $('exportBtn').textContent=$('path').value===stagedPath&&stagedPath?'Choose folder & export…':'Export beside original';
@@ -86,7 +99,7 @@ function draw(){
  }
 }
 async function api(action){
- let res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value})});
+ let res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),choose:$('choose').checked,time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value})});
  let data=await res.json();if(data.error)throw Error(data.error);return data
 }
 async function frame(){
@@ -155,7 +168,7 @@ function analyse(){reset();task('Checking borders across the clip…',async()=>{
   if([...$('encoder').options].some(o=>o.value===cfg.ENCODER))$('encoder').value=cfg.ENCODER;
   $('quality').value=cfg.QUALITY||($('encoder').value==='x264'?16:18);
  }
- if(info.defaults.OUT_DIR&&info.path!==stagedPath)$('exportBtn').textContent='Export to '+info.defaults.OUT_DIR;
+ showFolder(info.savedFolder);
  $('ratio').disabled=false;applyRatio()
  $('progress').hidden=true;return frame()
 })}
@@ -175,7 +188,7 @@ $('exportBtn').onclick=()=>task('Preparing export…',async()=>{
   if(result.cancelled){bar.hidden=true;return 'Export cancelled. Your crop is still ready.'}
   if(result.percent!=null)bar.value=result.percent;
   if(result.output)return '100% · Saved to '+result.output;
-  const label=result.stage==='Preparing export'&&info.path===stagedPath?'Choose a folder in KDE':result.stage;
+  const label=result.stage==='Preparing export'&&$('choose').checked?'Choose a folder in KDE':result.stage;
   $('msg').textContent=label+'…'+(result.percent==null?'':' '+result.percent+'%');
   await new Promise(resolve=>setTimeout(resolve,500))
  }

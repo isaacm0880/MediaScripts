@@ -238,6 +238,8 @@ convert_one() {
   fi
 
   tmpdir=$(mt_mktemp_dir "$dir") || { mt_err "Cannot create a temporary directory in $dir"; return 1; }
+  # Command substitution registers the directory only in its subshell.
+  MT_TMP_DIRS+=("$tmpdir")
   out="$tmpdir/out.png"; log="$tmpdir/tool.log"
 
   for h in "${HANDLERS[@]}"; do

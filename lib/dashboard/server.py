@@ -15,10 +15,10 @@ HERE = Path(__file__).resolve().parent
 LIB = HERE.parent
 sys.path.insert(0, str(LIB / 'frameconvert'))
 sys.path.insert(0, str(LIB))
-from media_settings import cli_settings, presence_defaults, save_settings
+from media_settings import cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('png', 'trim', 'cover', 'square')
-TOOLS = (*MEDIA, 'keyboard', 'presence')
+TOOLS = (*MEDIA, 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -62,12 +62,10 @@ def export(name, data):
     src = Path(data['path']).expanduser().resolve(strict=True)
     if not src.is_file():
         raise ValueError('Select a file.')
-    folder = src.parent
-    if name == 'png':
-        configured = cli_settings('image-to-png')['OUT_DIR']
-        if configured:
-            folder = Path(configured).expanduser()
-    if data.get('choose') or (app.stage and src.parent == Path(app.stage.name).resolve()):
+    configured = cli_settings('image-to-png')['OUT_DIR'] if name == 'png' else ''
+    folder = destination(name, src, configured,
+                         app.stage and src.parent == Path(app.stage.name).resolve(), data.get('choose'))
+    if folder is None:
         pick = app.dialog('--getexistingdirectory', app.downloads if app.downloads.exists() else Path.home())
         if not pick:
             return {'message': 'Cancelled.'}
@@ -132,6 +130,14 @@ def stop_presence():
 def desktop(name, data):
     global presence, presence_log
     action = data['action']
+    if name == 'settings':
+        if action == 'load':
+            return dict(folders=load_folders())
+        if action == 'save':
+            return dict(folders=save_folders(data['folders']))
+        if action == 'pick':
+            return dict(path=apps['convert'].dialog('--getexistingdirectory', Path.home()))
+        raise ValueError('Invalid action.')
     if name == 'keyboard':
         method = {'enable':'unloadModule', 'disable':'loadModule'}[action]
         result = run('qdbus6', 'org.kde.kded6', '/kded', 'org.kde.kded6.'+method, 'appmenu')

@@ -342,3 +342,19 @@ They leave the files intact. Web form overrides apply to the current session.
   incompatible with MOV.
 - Image to PNG uses the installed CLI, including its GIMP and output settings.
   Selecting an export directory overrides a configured location for that job.
+
+### Default export folders
+
+Open **MediaScripts Web → Settings**. Browse to an existing writable folder
+or type an absolute path or a path starting with `~/`. Click **Save folders**.
+The dashboard and standalone web tools use the same saved locations, including
+for dropped files. The terminal tools keep their existing configuration.
+
+A one-off folder choice takes priority over a per-tool folder, then the
+shared default. Clear a field and save to remove its override. With neither
+default set, local inputs use the CLI output folder or the source directory.
+Dropped files with hidden paths prompt for a folder in that case.
+
+Settings persist in `$XDG_CONFIG_HOME/media-tools/web-folders.json`
+(default `~/.config/media-tools/web-folders.json`). If a saved location
+becomes unavailable, choose another folder or update Settings.

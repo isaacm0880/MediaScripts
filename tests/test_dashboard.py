@@ -76,6 +76,54 @@ class Dashboard(unittest.TestCase):
             self.assertIn('output',result or {})
             self.assertTrue(Path(result['output']).is_file())
 
+    def test_export_folders(self):
+        initial=self.api('/settings/api',action='load')['folders']
+        self.addCleanup(self.api,'/settings/api',action='save',folders=initial)
+        shared=self.folder/'Shared exports'
+        custom=self.folder/'Resolve files'
+        for folder in (shared,custom):
+            folder.mkdir()
+        saved=dict(initial,default=str(shared),resolve=str(custom))
+        self.api('/settings/api',action='save',folders=saved)
+        with sp.Popen(['bash',str(ROOT/'bin/media-tools-web')],stdout=sp.PIPE,
+                      env=dict(os.environ, XDG_CONFIG_HOME=str(self.folder/'.config'),
+                               BROWSER='true', HOME=str(self.folder))) as second:
+            try:
+                url=second.stdout.readline().decode().split()[0]
+                req=Request(url+'/settings/api',b'{"action":"load"}',
+                            headers={'Origin':url,'Content-Type':'application/json'})
+                with urlopen(req) as response:
+                    self.assertEqual(json.load(response)['folders'],saved)
+            finally:
+                second.terminate()
+        invalid=dict(saved,default=str(self.folder/'missing'))
+        req=Request(self.url+'/settings/api',json.dumps(dict(action='save',folders=invalid)).encode(),
+                    headers={'Origin':self.url,'Content-Type':'application/json'})
+        with urlopen(req) as response:
+            self.assertIn('error',json.load(response))
+        self.assertEqual(self.api('/settings/api',action='load')['folders'],saved)
+        for name in ('png','trim','cover','square'):
+            path=self.image if name in ('png','trim') else self.clip
+            self.api('/'+name+'/api',action='export',path=str(path),tolerance=8)
+        self.assertEqual(len(list(shared.iterdir())),4,list(shared.iterdir()))
+        for tool in ('resolve','convert','crop'):
+            req=Request(self.url+'/'+tool+'/drop',self.clip.read_bytes(),
+                        headers={'Origin':self.url,'Content-Type':'application/octet-stream','X-Name':'clip.mp4'})
+            with urlopen(req) as response:
+                path=json.load(response)['path']
+            job=self.api('/'+tool+'/api',action='export' if tool=='crop' else 'convert',
+                         path=path,profile='mp4',container='mov',video='copy',
+                         audio='pcm_s16le',track='all',quality=18 if tool=='crop' else 'normal',
+                         crop='320:180:0:30',encoder='x264')['job']
+            for _ in range(150):
+                time.sleep(.1)
+                r=self.api('/'+tool+('/progress/' if tool=='crop' else '/status/')+job)
+                result=r if tool=='crop' else r['result']
+                if result and ('output' in result or 'error' in result):
+                    break
+            self.assertIn('output',result or {})
+            self.assertEqual(Path(result['output']).parent,custom if tool=='resolve' else shared)
+
     def test_shared_presence(self):
         import sys
         from unittest.mock import patch

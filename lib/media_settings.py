@@ -65,3 +65,59 @@ def save_settings(settings):
         json.dump(saved, f)
     Path(f.name).replace(path)
     return presence_defaults()
+
+
+EXPORT_KEYS = ('default', 'crop', 'convert', 'resolve', 'png', 'trim', 'cover', 'square')
+
+
+def folders_file():
+    return presence_path().parents[1]/'media-tools'/'web-folders.json'
+
+
+def load_folders():
+    try:
+        saved = json.loads(folders_file().read_text())
+    except FileNotFoundError:
+        saved = {}
+    if not isinstance(saved, dict) or any(not isinstance(v, str) for v in saved.values()):
+        raise ValueError('Invalid web-folders.json')
+    return {key: saved.get(key, '') for key in EXPORT_KEYS}
+
+
+def check_folder(value):
+    folder = Path(value).expanduser()
+    if not folder.is_absolute() or not folder.is_dir() or not os.access(folder, os.W_OK | os.X_OK):
+        raise ValueError(f'Choose an existing writable folder using an absolute path or ~/ — {value}')
+    if any(part.startswith(('.frameconvert-', '.framecut-', '.media-tools-'))
+           for part in folder.resolve().parts):
+        raise ValueError('Choose a permanent folder outside temporary working directories.')
+    return str(folder)
+
+
+def save_folders(values):
+    if not isinstance(values, dict) or set(values) != set(EXPORT_KEYS):
+        raise ValueError('Reload export settings and try again.')
+    folders = {k: check_folder(v) if v else '' for k,v in values.items()}
+    path = folders_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as tmp:
+        json.dump(folders, tmp, indent=2)
+    Path(tmp.name).replace(path)
+    return folders
+
+
+def web_folder(tool):
+    paths = load_folders()
+    return paths[tool] or paths['default']
+
+
+def destination(tool, source, configured='', temporary=False, choose=False):
+    """Return None for a one-off folder prompt, including drops without a default."""
+    if choose:
+        return None
+    saved = web_folder(tool)
+    if saved:
+        return Path(check_folder(saved))
+    if temporary:
+        return None
+    return Path(configured).expanduser() if configured else source.parent
