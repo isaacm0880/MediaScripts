@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Video Workbench</title
+  ><style>
+    :root {
+      color-scheme: dark;
+      font: 15px system-ui;
+      background: #11171b;
+      color: #e5edf0;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 18px;
+      max-width: 1200px;
+      margin-inline: auto;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+      background: #232e34;
+      border: 1px solid #4b5b62;
+      border-radius: 7px;
+      padding: 9px;
+      max-width: 100%;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #b2f581;
+    }
+    label {
+      display: flex;
+      gap: 9px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin: 12px 0;
+    }
+    input[type="number"] {
+      width: 120px;
+    }
+    input[type="text"],
+    textarea {
+      flex: 1;
+      min-width: 150px;
+    }
+    textarea {
+      min-height: 95px;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin: 14px 0;
+    }
+    .grow {
+      flex: 1;
+      min-width: 140px;
+    }
+    section,
+    details {
+      border: 1px solid #35444c;
+      padding: 15px;
+      border-radius: 12px;
+      margin: 14px 0;
+    }
+    #status {
+      color: #b2f581;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #preview {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    #preview img {
+      width: 100%;
+      object-fit: contain;
+    }
+    dialog {
+      background: #18232a;
+      color: inherit;
+      max-width: 95vw;
+      max-height: 90vh;
+      border: 1px solid #6e858f;
+      border-radius: 12px;
+    }
+    .muted {
+      color: #a0b2bd;
+    }
+    @media (max-width: 600px) {
+      body {
+        padding: 10px;
+      }
+      #preview {
+        grid-template-columns: 1fr;
+      }
+    }
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+  <h1>Video Workbench</h1>
+  <p class="muted">
+    Reviewed new-file exports. Existing FrameConvert, Framecut and Resolve
+    Converter remain available.
+  </p>
+  <div class="row">
+    <input
+      id="path"
+      class="grow"
+      aria-label="Input path"
+      placeholder="Video, music for beat markers, or LRC path"
+    /><button id="pick">Browse</button><button id="load">Inspect source</button>
+  </div>
+  <div class="row">
+    <button id="scenes">Open scene / lossless cutter</button
+    ><button id="resolve">Open Resolve Converter</button
+    ><button id="framecut">Open Framecut</button>
+  </div>
+  <p id="status" role="status">Choose disposable input to begin.</p>
+  <details>
+    <summary>Source streams</summary>
+    <pre id="metadata"></pre>
+  </details>
+  <section>
+    <label
+      >Operation
+      <select id="operation"></select
+    ></label>
+    <div class="row">
+      <label
+        >Saved queue preset
+        <select id="presets"></select></label
+      ><button id="applyPreset">Apply saved options</button>
+    </div>
+    <p class="muted">
+      Queue → Save preset stores operation options. Applying a preset never
+      starts an export.
+    </p>
+    <div id="uploadPresets" class="row" hidden>
+      <button data-size="10">Discord 10 MB target</button
+      ><button data-size="20">Discord 20 MB target</button
+      ><button data-size="50">Discord 50 MB target</button
+      ><span
+        >Upload limits vary by account; custom targets remain available.</span
+      >
+    </div>
+    <div id="fields"></div>
+    <label
+      ><input id="choose" type="checkbox" />Choose an output folder for this
+      export</label
+    ><button id="review">Review operation</button>
+  </section>
+  <section id="previewBox" hidden>
+    <h2>Before / after preview</h2>
+    <div id="preview"></div>
+  </section>
+  <dialog id="dialog">
+    <h2>Review video operation</h2>
+    <div id="reviewBody"></div>
+    <button id="confirm">Confirm and queue</button
+    ><button id="close">Close</button>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      el = (tag, text) => {
+        const n = document.createElement(tag);
+        if (text !== undefined) n.textContent = text;
+        return n;
+      };
+    let schema,
+      fields = {},
+      reviewed = null,
+      presets = {};
+    const call = (action, data = {}) =>
+      parent.request("video", { action, ...data });
+    const say = (t) => ($("status").textContent = t);
+    async function work(fn) {
+      try {
+        await fn();
+      } catch (e) {
+        say(e.message);
+      }
+    }
+    function render() {
+      $("fields").replaceChildren();
+      fields = {};
+      const operation = $("operation").value;
+      $("uploadPresets").hidden = operation !== "compress";
+      for (const [key, label, type, value] of [
+        ...schema.operations[operation].fields,
+        ...schema.common,
+      ]) {
+        const row = el("label", label),
+          node = el(
+            type === "textarea"
+              ? "textarea"
+              : type.startsWith("select:")
+              ? "select"
+              : "input",
+          );
+        node.setAttribute("aria-label", label);
+        node.dataset.key = key;
+        if (type.startsWith("select:"))
+          for (const v of type.slice(7).split(",")) node.add(new Option(v, v));
+        else if (type !== "textarea") node.type = type;
+        if (type === "checkbox") node.checked = value;
+        else node.value = value;
+        if (type === "number") node.step = "any";
+        row.append(node);
+        $("fields").append(row);
+        fields[key] = node;
+      }
+    }
+    function options() {
+      return Object.fromEntries(
+        Object.entries(fields).map(([k, node]) => [
+          k,
+          node.type === "checkbox"
+            ? node.checked
+            : node.type === "number"
+            ? +node.value
+            : node.value,
+        ]),
+      );
+    }
+    async function queue() {
+      const job = (
+        await call("export", {
+          id: reviewed.id,
+          operation: $("operation").value,
+          options: options(),
+          confirm: true,
+          choose: $("choose").checked,
+        })
+      ).job;
+      say("Queued. Cancel/retry and save reusable options in Queue.");
+      $("dialog").close();
+      for (;;) {
+        const row = (
+          await parent.request("queue", { action: "list" })
+        ).jobs.find((j) => j.id === job);
+        if (!row) throw Error("Job history cleared");
+        if (row.status === "completed") {
+          say(row.result.message);
+          if (row.result.assets) {
+            $("previewBox").hidden = false;
+            $("preview").replaceChildren(
+              ...row.result.assets.map((url, i) => {
+                const image = el("img");
+                image.src = url;
+                image.alt = i ? "After" : "Before";
+                return image;
+              }),
+            );
+          }
+          return;
+        }
+        if (["failed", "cancelled", "interrupted"].includes(row.status))
+          throw Error(row.error || row.status);
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+    $("operation").onchange = render;
+    $("pick").onclick = () =>
+      work(async () => {
+        $("path").value = (await call("pick")).path;
+      });
+    $("load").onclick = () =>
+      work(async () => {
+        const meta = await call("probe", { path: $("path").value });
+        $("metadata").textContent = JSON.stringify(
+          {
+            duration: meta.duration,
+            streams: meta.streams.map((s) => ({
+              index: s.index,
+              type: s.codec_type,
+              codec: s.codec_name,
+              width: s.width,
+              height: s.height,
+              sampleRate: s.sample_rate,
+              channels: s.channels,
+              language: s.tags?.language,
+            })),
+          },
+          null,
+          2,
+        );
+        say("Source inspected. Select an operation and review its options.");
+      });
+    $("scenes").onclick = () => parent.sendTo("scenepack", $("path").value);
+    $("resolve").onclick = () => parent.sendTo("resolve", $("path").value);
+    $("framecut").onclick = () => parent.sendTo("crop", $("path").value);
+    $("review").onclick = () =>
+      work(async () => {
+        reviewed = await call("review", {
+          path: $("path").value,
+          operation: $("operation").value,
+          options: options(),
+        });
+        const body = $("reviewBody");
+        body.replaceChildren(
+          el("h3", reviewed.operation),
+          el("p", "Sources: " + reviewed.sources.join(" · ")),
+          el(
+            "p",
+            "New output folder: " +
+              reviewed.outputName +
+              " (an unused number is added if needed)",
+          ),
+        );
+        for (const warning of reviewed.warnings) body.append(el("p", warning));
+        const definitions = [
+          ...schema.operations[$("operation").value].fields,
+          ...schema.common,
+        ];
+        for (const [key, value] of Object.entries(reviewed.options)) {
+          const definition = definitions.find((f) => f[0] === key);
+          if (definition)
+            body.append(
+              el(
+                "p",
+                definition[1] +
+                  ": " +
+                  (typeof value === "boolean" ? (value ? "Yes" : "No") : value),
+              ),
+            );
+        }
+        $("dialog").showModal();
+      });
+    $("confirm").onclick = () => work(queue);
+    $("close").onclick = () => $("dialog").close();
+    for (const b of $("uploadPresets").querySelectorAll("button"))
+      b.onclick = () => {
+        fields.size.value = (Number(b.dataset.size) * 1000000) / 1048576;
+      };
+    $("applyPreset").onclick = () => {
+      const p = presets[$("presets").value];
+      if (!p) return;
+      $("operation").value = p.data.operation;
+      render();
+      for (const [key, value] of Object.entries(p.data.options || {})) {
+        const node = fields[key];
+        if (!node) continue;
+        if (node.type === "checkbox") node.checked = value;
+        else node.value = value;
+      }
+      say("Preset options applied. Review the current input before exporting.");
+    };
+    work(async () => {
+      schema = await call("schema");
+      for (const [key, op] of Object.entries(schema.operations))
+        $("operation").add(new Option(op.label, key));
+      render();
+      presets = (await parent.request("queue", { action: "list" })).presets;
+      for (const [name, p] of Object.entries(presets))
+        if (p.tool === "video" && schema.operations[p.data.operation])
+          $("presets").add(new Option(name, name));
+    });
+  </script>
+</html>

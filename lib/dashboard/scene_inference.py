@@ -1,7 +1,5 @@
 """Optional CPU face/embedding adapters. Imports occur only during local analysis."""
 
-import math
-
 
 class Engine:
     def __init__(self, mode, paths, confidence=0.7):
@@ -55,10 +53,21 @@ class Engine:
         cv = self.cv
         np = self.np
         if self.mode == "live":
-            self.detector.setInputSize((image.shape[1], image.shape[0]))
-            _, rows = self.detector.detect(image)
+            scale = min(1, 1280 / max(image.shape[:2]))
+            detected = (
+                cv.resize(
+                    image,
+                    (round(image.shape[1] * scale), round(image.shape[0] * scale)),
+                )
+                if scale < 1
+                else image
+            )
+            self.detector.setInputSize((detected.shape[1], detected.shape[0]))
+            _, rows = self.detector.detect(detected)
             result = []
             for row in [] if rows is None else rows:
+                row = row.copy()
+                row[:14] /= scale
                 aligned = self.embedding.alignCrop(image, row)
                 feature = self.embedding.feature(aligned).ravel()
                 x, y, w, h = map(int, row[:4])

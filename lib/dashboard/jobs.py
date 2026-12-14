@@ -132,6 +132,10 @@ class Jobs:
                 if not 1 <= len(name) <= 80:
                     raise ValueError("Enter a preset name of 1–80 characters.")
                 options = {k: v for k, v in job["data"].items() if k not in ("path", "choose")}
+                if job["tool"] in ("scenepack","video"):
+                    for key in ("id","plan","revision","confirm","character"):options.pop(key,None)
+                    if isinstance(options.get("options"),dict):
+                        options["options"]={k:v for k,v in options["options"].items() if k not in ("extra","paths")}
                 if job["tool"]=="studio":
                     for key in ("clips","cuts","region"): options.pop(key,None)
                 with self.db:

@@ -149,17 +149,37 @@ def clips(doc):
     timestamps = times(doc, edges)
     result = []
     for start, end in zip(edges, edges[1:]):
-        names = sorted(
-            {
-                o["character"]
-                for o in doc["state"].get("observations", [])
-                if (
-                    o.get("scope", [o["frame"], o["frame"] + 1])[0] < end
-                    and o.get("scope", [o["frame"], o["frame"] + 1])[1] > start
-                )
-                and o.get("character")
-            }
-        )
+        observations = [
+            o
+            for o in doc["state"].get("observations", [])
+            if o.get("character")
+            and o.get("scope", [o["frame"], o["frame"] + 1])[0] < end
+            and o.get("scope", [o["frame"], o["frame"] + 1])[1] > start
+        ]
+        names = sorted({o["character"] for o in observations})
+        from collections import Counter
+        from itertools import groupby
+
+        events = []
+        for observation in observations:
+            a, b = observation.get(
+                "scope", [observation["frame"], observation["frame"] + 1]
+            )
+            events.extend(
+                [
+                    (max(start, a), 1, observation["character"]),
+                    (min(end, b), -1, observation["character"]),
+                ]
+            )
+        active = Counter()
+        together = set()
+        for frame, changes in groupby(sorted(events), key=lambda event: event[0]):
+            for _, delta, character in changes:
+                active[character] += delta
+            group = tuple(sorted(k for k, v in active.items() if v > 0))
+            if len(group) > 1:
+                together.add(group)
+        coappearances = [list(group) for group in sorted(together)]
         key = f"{start}:{end}"
         result.append(
             dict(
@@ -169,6 +189,7 @@ def clips(doc):
                 start=timestamps[start],
                 end=timestamps[end],
                 characters=names,
+                coappearances=coappearances,
                 primary=next(
                     (
                         o["character"]
@@ -309,7 +330,7 @@ def index_source(doc, work):
         "-v",
         "error",
         "-select_streams",
-        "v:0",
+        str(doc["meta"]["video"]["index"]),
         "-show_frames",
         "-show_entries",
         "frame=best_effort_timestamp_time,key_frame,duration_time,pkt_duration_time",
@@ -327,7 +348,7 @@ def index_source(doc, work):
             pts = float(values["best_effort_timestamp_time"])
             first = pts if first is None else first
             current = pts - first
-            if current < last:
+            if count and current <= last:
                 raise ValueError(
                     "Nonmonotonic frame timestamps; remux/repair source before editing"
                 )
@@ -368,13 +389,18 @@ def prepare(d, work, report=lambda p: None):
     if count and not 0 <= audio < count:
         raise ValueError("Preview audio track is absent")
     proxy = work / "proxy.mp4"
+    offset = info["firstPTS"] - float(doc["meta"]["format"].get("start_time", 0))
     media.run(
         media.ffmpeg(
             [
+                "-ss",
+                str(offset),
                 "-i",
                 src,
+                "-t",
+                str(info["timelineDuration"]),
                 "-map",
-                "0:v:0",
+                "0:V:0",
                 *(["-map", f"0:a:{audio}"] if count else []),
                 "-vf",
                 "scale=w='min(960,iw)':h=-2",
@@ -406,8 +432,12 @@ def prepare(d, work, report=lambda p: None):
         with sp.Popen(
             media.ffmpeg(
                 [
+                    "-ss",
+                    str(offset),
                     "-i",
                     src,
+                    "-t",
+                    str(info["timelineDuration"]),
                     "-map",
                     f"0:a:{audio}",
                     "-vn",
@@ -482,7 +512,7 @@ def thumbnail(key, frame):
                         "-i",
                         doc["meta"]["path"],
                         "-map",
-                        "0:v:0",
+                        "0:V:0",
                         "-frames:v",
                         "1",
                         "-vf",
@@ -505,6 +535,7 @@ def detect(d, work, report=lambda p: None):
     media.unchanged(doc["meta"])
     # Results are cached by source stamp, engine and detection settings.
     parameters = dict(
+        detectorVersion=2,
         engine=d.get("engine", "ffmpeg"),
         threshold=float(d.get("threshold", 10)),
         minimum=float(d.get("minimum", 1)),

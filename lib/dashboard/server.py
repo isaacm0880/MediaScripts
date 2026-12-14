@@ -26,12 +26,13 @@ import music
 import music_providers
 import images
 import scenepack
+import video_tools
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
-TOOLS = ('scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
+TOOLS = ('video','scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -256,6 +257,9 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.tool=="video" and self.command=="GET":
+            if endpoint:return video_tools.serve(self,endpoint)
+            return apps['convert'].Handler.send(self,(HERE/'video_tools.html').read_bytes())
         if self.tool=="scenepack" and self.command=="GET":
             if endpoint=='characters.js':
                 self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.end_headers()
@@ -294,7 +298,22 @@ class Dashboard(BaseHTTPRequestHandler):
                     setattr(app, attr, None)
                 elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= (30000000 if self.tool=='music' else 1048576):
                     data = json.loads(self.rfile.read(size))
-                    if self.tool == 'scenepack':
+                    if self.tool == 'video':
+                        if data['action']=='export':
+                            if data.get('confirm') is not True:raise ValueError('Review and confirm the operation first')
+                            if not data.get('id'):data['id']=video_tools.review(data)['id']
+                            plan=video_tools.load(data['id'])
+                            if plan['operation'] in ('lut','aspect'):folder=video_tools.home()
+                            else:
+                                folder=destination('video',Path(plan['inputs'][0]['path']),'',False,data.get('choose'))
+                                if folder is None:
+                                    picked=apps['convert'].dialog('--getexistingdirectory',Path.home())
+                                    if not picked:raise ValueError('Output folder selection cancelled')
+                                    folder=Path(check_folder(picked))
+                            result=jobs().submit('video',dict(data,operation=plan['operation'],options=plan['options']),folder)
+                        elif data['action']=='pick':result=dict(path=apps['convert'].dialog('--getopenfilename',Path.home()))
+                        else:result=video_tools.api(data)
+                    elif self.tool == 'scenepack':
                         if data['action'] in ('prepare','detect','characters','models','export'):
                             if data['action']=='export':
                                 if data.get('confirm') is not True:raise ValueError('Review and confirm export first')
@@ -385,6 +404,7 @@ def scan_libraries(startup=False):
         active=[j['data'].get('id') for j in manager.all() if j['tool']=='music' and j['data'].get('action')=='write' and j['status'] in ('queued','running')] if manager else []
         music_state.maintenance(active)
         scenepack.cleanup()
+        video_tools.cleanup(active=[j['data'].get('id') for j in manager.all() if j['tool']=='video' and j['status'] in ('queued','running')] if manager else [])
     except (ValueError,OSError):
         pass
     timer=threading.Timer(60,scan_libraries)

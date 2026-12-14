@@ -1,7 +1,5 @@
 """Pinned opt-in local model assets. Download verifies both size and SHA-256."""
 
-import importlib.util
-import json
 import os
 from pathlib import Path
 import subprocess as sp

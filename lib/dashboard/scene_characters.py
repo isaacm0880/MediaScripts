@@ -57,9 +57,20 @@ def edit(doc, state, d):
                 ),
             )
         )
+        for character in state["characters"]:
+            if character["id"] != key:
+                character["examples"] = [
+                    v for v in character.get("examples", []) if v not in ids
+                ]
         for observation in found:
             observation.update(character=key, manual=True)
     elif action == "character_reassign":
+        moved = set(d["observations"])
+        for character in state["characters"]:
+            if character["id"] != d.get("character"):
+                character["examples"] = [
+                    v for v in character.get("examples", []) if v not in moved
+                ]
         if d.get("character") is not None and d["character"] not in chars:
             raise ValueError("Unknown character")
         for observation in state["observations"]:
@@ -79,6 +90,10 @@ def edit(doc, state, d):
         state["manualAssignments"] = [
             r for r in state.get("manualAssignments", []) if r != [start, end]
         ] + [[start, end]]
+        if d.get("primary") and d["primary"] not in keys:
+            raise ValueError(
+                "Primary character must be among the selected scene characters"
+            )
         # A manual scene label overrides sampled evidence within that region.
         state["observations"] = [
             o for o in state["observations"] if not start <= o["frame"] < end
@@ -124,7 +139,6 @@ def vector(key, feature, mode):
 
 def store_face(key, mode, face, folder):
     import json
-    import scenepack
     import cv2
 
     if face.get("stored"):
@@ -146,7 +160,6 @@ def process(d, work, report):
     import copy
     import json
     import math
-    import os
     from pathlib import Path
     import scenepack as scene
     import scene_models
@@ -317,7 +330,26 @@ def process(d, work, report):
                         "INSERT OR REPLACE INTO detections VALUES (?,?,?)",
                         (cache_key, json.dumps(records), time.time()),
                     )
+
+            def overlap(a, b):
+                intersection = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(
+                    0, min(a[3], b[3]) - max(a[1], b[1])
+                )
+                union = (
+                    max(0, (a[2] - a[0]) * (a[3] - a[1]))
+                    + max(0, (b[2] - b[0]) * (b[3] - b[1]))
+                    - intersection
+                )
+                return intersection / max(1, union)
+
+            corrected = [
+                o
+                for o in state["observations"]
+                if o.get("manual") and o["frame"] == frame_index and o.get("box")
+            ]
             for face in faces:
+                if any(overlap(o["box"], face["box"]) >= 0.6 for o in corrected):
+                    continue
                 scores = []
                 for key, vectors in representatives.items():
                     if key in seen or not vectors:
@@ -350,7 +382,8 @@ def process(d, work, report):
                 track = (
                     prior["track"]
                     if prior
-                    and frame_index - prior["frame"] <= max(1, int(interval * 60))
+                    and scene.at(doc, frame_index) - scene.at(doc, prior["frame"])
+                    <= interval * 1.5 + 0.2
                     else uuid.uuid4().hex
                 )
                 observation = dict(

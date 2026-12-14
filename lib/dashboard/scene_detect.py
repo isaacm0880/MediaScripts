@@ -1,10 +1,7 @@
 """Local scene proposals. Detection never accepts a boundary or exports footage."""
 
-import json
 import re
 import subprocess as sp
-
-import video_common as media
 
 
 def detect(doc, options, work, report):
@@ -42,9 +39,9 @@ def detect(doc, options, work, report):
                     "-i",
                     source,
                     "-map",
-                    "0:v:0",
+                    "0:V:0",
                     "-vf",
-                    f"scale=320:-2,scdet=threshold={threshold},blackdetect=d=0.08:pix_th=0.10",
+                    f"scale=320:-2,scdet=threshold={threshold},metadata=print:file=scores.txt,blackdetect=d=0.08:pix_th=0.10",
                     "-an",
                     "-f",
                     "null",
@@ -52,6 +49,7 @@ def detect(doc, options, work, report):
                 ],
                 stdout=sp.DEVNULL,
                 stderr=output,
+                cwd=work,
             )
         if result.returncode:
             raise ValueError(
@@ -71,6 +69,51 @@ def detect(doc, options, work, report):
                             "fade through black",
                         )
                     )
+        # Sustained moderate changes bounded in time are only transition
+        # suggestions. Continuous motion and flashes remain important limits.
+        gradual = []
+        run_start = None
+        run_end = None
+        accumulated = 0.0
+        pts = 0.0
+
+        def finish_run():
+            nonlocal run_start, run_end, accumulated
+            if (
+                run_start is not None
+                and 0.12 <= run_end - run_start <= 2
+                and accumulated >= threshold
+            ):
+                gradual.append(
+                    (
+                        (run_start + run_end) / 2 - doc["meta"]["firstPTS"],
+                        "possible gradual transition",
+                    )
+                )
+            run_start = run_end = None
+            accumulated = 0.0
+
+        with (work / "scores.txt").open() as scores:
+            for line in scores:
+                match = re.search(r"pts_time:([-\d.]+)", line)
+                if match:
+                    pts = float(match[1])
+                if line.startswith("lavfi.scd.mafd="):
+                    value = float(line.split("=", 1)[1])
+                    if max(0.25, threshold * 0.03) <= value < threshold * 1.5:
+                        if run_start is None:
+                            run_start = pts
+                        run_end = pts
+                        accumulated += value
+                    else:
+                        finish_run()
+        finish_run()
+        found = [
+            item
+            for item in found
+            if item[1] != "hard cut"
+            or not any(abs(item[0] - g[0]) < minimum for g in gradual)
+        ] + gradual
     else:
         raise ValueError(
             "Unknown detector; TransNetV2 is evaluated separately, not silently substituted"

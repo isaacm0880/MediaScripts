@@ -15,8 +15,9 @@ in/out. Drag a region, loop or save it. Frame numbers are decoded presentation
 order, not nominal FPS multiplication. Project edits/undo/redo persist locally.
 Source changes invalidate editing/export until a new project is created.
 
-FFmpeg detects hard cut and fade-through-black suggestions with threshold and
-minimum duration controls. Generic dissolves are not reliably distinguished.
+FFmpeg detects hard cuts, fade-through-black and bounded gradual-change
+transition suggestions with threshold and minimum duration controls. Gradual
+classification is heuristic: motion/flashes and unusual dissolves can be wrong.
 Optional PySceneDetect uses ContentDetector and ThresholdDetector when installed
 in the dashboard Python environment. Suggestions remain unaccepted. Inspect
 images immediately before/after a boundary, loop its neighbourhood, accept,
@@ -59,8 +60,8 @@ FrameConvert/Resolve Converter and their launchers remain intact.
   flashes and dissolves can cause false/missed boundaries; review is mandatory.
 - [PySceneDetect](https://www.scenedetect.com/api/): optional Content/Threshold
   adapter; adaptive detection can be useful for camera-motion false positives.
-  No heavyweight model is required. Optional adapter inference still needs a
-  targeted runtime test in this development milestone.
+  No heavyweight model is required. The optional adapter was run with version
+  0.7.4 on synthetic cuts and returned two suggestions.
 - [TransNetV2](https://github.com/soCzech/TransNetV2): evaluated as an optional
   learned cut/transition candidate. Its original TensorFlow integration is not
   enabled or advertised as tested. Streaming/windowed inference and explicit
@@ -87,3 +88,21 @@ manual corrections and remaining accuracy limits are documented in
 review and manual character merging. Five targeted scene tests also validate
 expired-preview cleanup while preserving project/history/referenced faces.
 The full Phase 5 regression and remaining video-tool milestone are outstanding.
+
+## Final scene refinements
+
+Copy exports now inspect the exact source keyframe packet and its decode/presentation
+ordering, isolate video/audio packet intervals separately, verify the first copied
+packet and strictly decode/count the completed frames. Predicted mux delay and
+packet-boundary rounding are disclosed before confirmation. An unverifiable
+copy layout is refused with an accurate-mode alternative rather than publishing
+an earlier GOP. Tests cover middle-GOP selection with exact decoded frame count
+and AAC click sync within 30 ms, plus full-range copied packet hashes.
+
+VFR accurate ranges and nonzero source PTS are exercised. A disposable 4K source
+produced a lightweight proxy. Waveform/proxy generation uses the same indexed
+video interval. The together filter distinguishes same-sampled-frame coappearance
+from alternating appearances elsewhere in a clip. Boundary/clip/character lists
+are paginated; zoomed thumbnails are generated for the visible viewport. Project
+view state (playhead/zoom/region) is saved locally in the browser. Full movie
+performance and physical hardware/player interoperability remain manual.

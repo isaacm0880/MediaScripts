@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import re
 import shutil
-import uuid
 
 import scenepack as scene
 import video_common as media
@@ -48,8 +47,193 @@ def selected(doc, options):
                 if mode == "copy"
                 else "Frame-accurate video; audio is clipped/re-encoded at the same source interval."
             )
+            if mode == "copy":
+                item["copyTiming"] = copy_details(doc, item)
+                item["warning"] += (
+                    f" Predicted common mux delay {item['copyTiming']['videoMuxDelay']:.6f}s; audio starts/ends at packet boundaries and may round by one packet. First keyframe and decoded frame count are verified; unsupported copy layouts are refused."
+                )
             result.append(item)
     return result
+
+
+def copy_details(doc, row):
+    import subprocess as sp
+
+    with scene.frames(doc["id"]) as c:
+        previous = c.execute(
+            "SELECT t FROM frames WHERE k=1 AND n<? ORDER BY n DESC LIMIT 1",
+            (row["actualStartFrame"],),
+        ).fetchone()
+        following = c.execute(
+            "SELECT t FROM frames WHERE k=1 AND n>? ORDER BY n LIMIT 1",
+            (row["actualStartFrame"],),
+        ).fetchone()
+    preseek = previous[0] if previous else 0
+    first = doc["meta"]["firstPTS"]
+    begin = max(0, preseek + first)
+    end = (following[0] if following else doc["meta"]["timelineDuration"]) + first + 0.1
+    args = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-read_intervals",
+        f"{begin:.9f}%{end:.9f}",
+        "-select_streams",
+        str(doc["meta"]["video"]["index"]),
+        "-show_packets",
+        "-show_data_hash",
+        "sha256",
+        "-show_entries",
+        "packet=pts_time,dts_time,flags,data_hash",
+        "-of",
+        "compact=p=0",
+        doc["meta"]["path"],
+    ]
+    found = None
+    with sp.Popen(args, stdout=sp.PIPE, stderr=sp.DEVNULL, text=True) as proc:
+        for line in proc.stdout:
+            packet = dict(x.split("=", 1) for x in line.strip().split("|") if "=" in x)
+            if (
+                "K" in packet.get("flags", "")
+                and abs(
+                    float(packet.get("pts_time", "-1")) - first - row["actualStart"]
+                )
+                < 0.002
+            ):
+                found = packet
+        if proc.wait():
+            raise ValueError("Could not inspect copy boundary packets")
+    if found is None or not found.get("data_hash"):
+        raise ValueError(
+            "Could not verify the requested copy keyframe. Use accurate mode."
+        )
+    pts = float(found["pts_time"])
+    raw_dts = found.get("dts_time")
+    from fractions import Fraction
+
+    rate = float(Fraction(doc["meta"]["video"].get("avg_frame_rate", "0/1")))
+    dts = (
+        float(raw_dts)
+        if raw_dts not in (None, "N/A")
+        else pts - float(doc["meta"]["video"].get("has_b_frames", 0)) / max(1, rate)
+    )
+    return dict(
+        packetPTS=pts,
+        packetDTS=dts,
+        hash=found["data_hash"],
+        preseek=preseek,
+        videoMuxDelay=max(0, pts - dts),
+    )
+
+
+def copy_clip(doc, row, options, work, output, index):
+    import subprocess as sp
+
+    details = row["copyTiming"]
+    meta = doc["meta"]
+    source = meta["path"]
+    format_start = float(meta["format"].get("start_time", 0))
+    first = meta["firstPTS"]
+    preseek = details["preseek"] + first - format_start
+    video = work / f"copy-video-{index}.mkv"
+    args = []
+    if row["actualStartFrame"] > 0:
+        args += ["-ss", f"{preseek:.9f}"]
+    args += ["-i", source]
+    if row["actualStartFrame"] > 0:
+        args += [
+            "-ss",
+            f"{max(0, details['packetDTS'] - format_start - preseek - 0.000001):.9f}",
+        ]
+    args += [
+        "-map",
+        "0:V:0",
+        "-an",
+        "-c:v",
+        "copy",
+        "-frames:v",
+        str(row["actualEndFrame"] - row["actualStartFrame"]),
+        video,
+    ]
+    media.run(media.ffmpeg(args))
+    first_packet = sp.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-read_intervals",
+            "%+#1",
+            "-select_streams",
+            "v:0",
+            "-show_packets",
+            "-show_data_hash",
+            "sha256",
+            "-show_entries",
+            "packet=data_hash",
+            "-of",
+            "json",
+            str(video),
+        ]
+    )
+    packets = json.loads(first_packet).get("packets", [])
+    if not packets or packets[0].get("data_hash") != details["hash"]:
+        raise ValueError(
+            "Copied first keyframe differs from the reviewed boundary; use accurate mode. No output published."
+        )
+    # Extract packet-aligned audio separately using output seek (input-only
+    # seek can retain an entire earlier demux cluster). Re-mux on the original
+    # interval, preserving each audio stream's relative start offset.
+    start = row["actualStart"] + first - format_start
+    length = row["actualEnd"] - row["actualStart"]
+    audio = options.get("audio", "all")
+    has_audio = (
+        any(s["codec_type"] == "audio" for s in meta["streams"]) and audio != "none"
+    )
+    args = ["-i", video]
+    if has_audio:
+        audio_file = work / f"copy-audio-{index}.mka"
+        extract = []
+        if row["actualStartFrame"] > 0:
+            extract += ["-ss", f"{preseek:.9f}"]
+        extract += ["-i", source]
+        if start - preseek > 0:
+            extract += ["-ss", f"{start - preseek:.9f}"]
+        extract += ["-t", f"{length:.9f}"]
+        if audio == "all":
+            extract += ["-map", "0:a"]
+        elif re.fullmatch(r"\d+", str(audio)):
+            extract += ["-map", f"0:a:{int(audio)}"]
+        else:
+            raise ValueError("Invalid audio track")
+        media.run(media.ffmpeg([*extract, "-c", "copy", "-vn", audio_file]))
+        audio_meta = json.loads(
+            sp.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_format",
+                    "-of",
+                    "json",
+                    str(audio_file),
+                ]
+            )
+        )
+        lead = float(audio_meta["format"].get("start_time", 0))
+        args += ["-itsoffset", f"{lead:.9f}", "-i", audio_file]
+    args += ["-map", "0:v:0"]
+    if has_audio:
+        args += ["-map", "1:a"]
+    args += [
+        "-t",
+        f"{length:.9f}",
+        "-c",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        output,
+    ]
+    media.run(media.ffmpeg(args))
 
 
 def destinations(doc, row, options):
@@ -159,7 +343,7 @@ def timeline_files(doc, rows, folder):
 
     root = X.Element("fcpxml", version="1.10")
     resources = X.SubElement(root, "resources")
-    fmt = X.SubElement(
+    X.SubElement(
         resources,
         "format",
         id="r1",
@@ -255,7 +439,7 @@ def export(d, work, report):
             "-t",
             f"{length:.9f}",
             "-map",
-            "0:v:0",
+            "0:V:0",
         ]
         audio = options.get("audio", "all")
         if audio != "none":
@@ -265,20 +449,19 @@ def export(d, work, report):
                 if not re.fullmatch(r"\d+", str(audio)):
                     raise ValueError("Invalid audio track")
                 args += ["-map", f"0:a:{int(audio)}"]
-        if options.get("mode", "accurate") == "copy":
-            args += ["-c", "copy", "-avoid_negative_ts", "make_zero"]
+        copy_mode = options.get("mode", "accurate") == "copy"
+        if copy_mode:
+            copy_clip(doc, row, options, work, output, i)
         else:
             if options.get("encoder") == "resolve":
-                args += [
-                    "-c:v",
-                    "dnxhd",
-                    "-profile:v",
-                    "dnxhr_hq",
-                    "-pix_fmt",
-                    "yuv422p",
-                    "-c:a",
-                    "pcm_s16le",
-                ]
+                import sys
+
+                sys.path.insert(
+                    0, str(Path(__file__).resolve().parents[1] / "frameconvert")
+                )
+                from resolve_options import VIDEO
+
+                args += [*VIDEO["dnxhr_hq"], "-c:a", "pcm_s16le"]
             else:
                 args += [
                     "-c:v",
@@ -297,13 +480,14 @@ def export(d, work, report):
             if crop:
                 args += ["-vf", "crop=" + crop]
             args += ["-fps_mode", "vfr"]
-        media.run(media.ffmpeg([*args, output]))
-        media.decode(output)
+        if not copy_mode:
+            media.run(media.ffmpeg([*args, output]))
+        media.decode(output, row["actualEndFrame"] - row["actualStartFrame"])
         for name in row["files"][1:]:
             target = folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                os_link = __import__("os").link(output, target)
+                __import__("os").link(output, target)
             except OSError:
                 shutil.copy2(output, target)
         row["originalPTSStart"] = row["start"] + doc["meta"]["firstPTS"]
@@ -348,6 +532,9 @@ def export(d, work, report):
     media.unchanged(doc["meta"])
     report(100)
     return dict(
+        files=list(
+            dict.fromkeys(name for row in reviewed["clips"] for name in row["files"])
+        ),
         output=str(folder),
         message=f"Exported {len(encoded)} selected scenes with original PTS/frame manifest. {reviewed['timelineNote']}",
     )

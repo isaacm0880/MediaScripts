@@ -3,18 +3,21 @@
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import re
 import subprocess as sp
 import tempfile
 
 
-def run(args, *, output=None):
+def run(args, *, output=None, cwd=None):
     # Diagnostics are spooled to disk, never retained unbounded in RAM.
     with tempfile.TemporaryFile() as log:
         result = sp.run(
-            [str(a) for a in args], stdin=sp.DEVNULL, stdout=output or log, stderr=log
+            [str(a) for a in args],
+            stdin=sp.DEVNULL,
+            stdout=output or log,
+            stderr=log,
+            cwd=cwd,
         )
         if result.returncode:
             log.seek(0, 2)
@@ -93,15 +96,64 @@ def digest(path):
 
 
 def ffmpeg(args):
-    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-threads", "2", *args]
+    args = list(args)
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-v",
+        "error",
+        "-threads",
+        "2",
+        "-filter_threads",
+        "2",
+        "-filter_complex_threads",
+        "2",
+        *args[:-1],
+        "-threads",
+        "2",
+        args[-1],
+    ]
 
 
-def decode(path):
-    run(
-        ffmpeg(
-            ["-xerror", "-i", path, "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"]
-        )
+def decode(path, expected_frames=None):
+    # Count presentation frames while performing the required strict decode,
+    # without retaining decoded frames or a second full-media pass.
+    args = ffmpeg(
+        [
+            "-xerror",
+            "-i",
+            path,
+            "-map",
+            "0:v?",
+            "-map",
+            "0:a?",
+            "-progress",
+            "pipe:1",
+            "-f",
+            "null",
+            "-",
+        ]
     )
+    count = 0
+    with (
+        tempfile.TemporaryFile() as log,
+        sp.Popen([str(a) for a in args], stdout=sp.PIPE, stderr=log, text=True) as proc,
+    ):
+        for line in proc.stdout:
+            if line.startswith("frame="):
+                count = int(line.split("=", 1)[1])
+        if proc.wait():
+            log.seek(0, 2)
+            log.seek(max(0, log.tell() - 3000))
+            raise ValueError(
+                log.read().decode(errors="replace") or "Output decode failed"
+            )
+    if expected_frames is not None and count != expected_frames:
+        raise ValueError(
+            f"Output frame verification failed ({count} vs {expected_frames}). Use accurate mode; no output published."
+        )
+    return count
 
 
 def serve_file(req, path, mime):

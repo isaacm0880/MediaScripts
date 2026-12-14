@@ -341,12 +341,17 @@
         accepted boundary to merge its adjacent clips. Reanalysis preserves
         reviewed/manual cuts.
       </p>
+      <div class="row">
+        <button id="previousCuts">Previous boundaries</button
+        ><button id="nextCuts">Next boundaries</button
+        ><output id="cutPage"></output>
+      </div>
       <div id="cuts"></div>
     </section>
     <section>
       <h2>Clips</h2>
       <div class="row">
-        <button id="selectVisible">Select visible clips</button
+        <button id="selectVisible">Select all matching clips</button
         ><button id="clearSelection">Clear export selection</button
         ><label
           >Filter characters
@@ -359,7 +364,8 @@
           >Match
           <select id="filterMode">
             <option value="any">Any selected character</option>
-            <option value="all">All together</option>
+            <option value="all">All together (same sampled frame)</option>
+            <option value="all_scene">All anywhere in clip</option>
           </select></label
         ><label
           ><input id="unknown" type="checkbox" checked />Include unidentified
@@ -367,6 +373,11 @@
         >
       </div>
       <p id="clipCount"></p>
+      <div class="row">
+        <button id="previousClips">Previous clips</button
+        ><button id="nextClips">Next clips</button
+        ><output id="clipPage"></output>
+      </div>
       <div id="clips"></div>
     </section>
     <section>
@@ -384,10 +395,25 @@
         /><button id="newCharacter">Add character</button
         ><button id="characterSetup" hidden>Analysis and model setup</button>
       </div>
+      <div class="row">
+        <input
+          id="characterSearch"
+          aria-label="Search character names"
+          placeholder="Search character names"
+        /><button id="previousCharacters">Previous characters</button
+        ><button id="nextCharacters">Next characters</button
+        ><output id="characterPage"></output>
+      </div>
       <div id="characters"></div>
     </section>
     <section>
       <h2>Export selected scenes</h2>
+      <div class="row">
+        <label
+          >Saved export preset
+          <select id="exportPresets"></select></label
+        ><button id="applyExportPreset">Apply export options</button>
+      </div>
       <div class="row">
         <label
           >Cut mode
@@ -487,14 +513,70 @@
       $("dialog").showModal();
     }
     $("close").onclick = () => $("dialog").close();
+    let sceneExportPresets = {};
+    $("applyExportPreset").onclick = () => {
+      const p = sceneExportPresets[$("exportPresets").value];
+      if (!p) return;
+      const map = {
+        mode: "cutMode",
+        encoder: "encoder",
+        audio: "audio",
+        template: "template",
+        number: "number",
+        combine: "combine",
+        characters: "folders",
+        shared: "shared",
+        crop: "crop",
+        timeline: "timelineExport",
+      };
+      for (const [key, value] of Object.entries(p.data.options || {})) {
+        const node = $(map[key]);
+        if (!node) continue;
+        if (node.type === "checkbox") node.checked = value;
+        else node.value = value;
+      }
+      say("Export preset applied. Select and review clips before writing.");
+    };
     async function projects() {
+      const saved = (await parent.request("queue", { action: "list" })).presets;
+      sceneExportPresets = Object.fromEntries(
+        Object.entries(saved).filter(
+          ([_, p]) => p.tool === "scenepack" && p.data.action === "export",
+        ),
+      );
+      $("exportPresets").replaceChildren(
+        ...Object.keys(sceneExportPresets).map((k) => new Option(k, k)),
+      );
       const rows = (await call("projects")).projects;
       $("projects").replaceChildren(
         ...rows.map((p) => new Option(p.name + " · " + p.path, p.id)),
       );
     }
+    function saveView() {
+      if (doc)
+        try {
+          localStorage.setItem(
+            "scenepack-view:" + doc.id,
+            JSON.stringify({ frame, region, zoom: $("zoom").value }),
+          );
+        } catch {}
+    }
+    window.addEventListener("pagehide", saveView);
+    setInterval(saveView, 5000);
     async function use(value) {
+      const previous = doc?.id;
       doc = value;
+      if (previous !== doc.id)
+        try {
+          const view = JSON.parse(
+            localStorage.getItem("scenepack-view:" + doc.id) || "null",
+          );
+          if (view) {
+            frame = view.frame;
+            region = view.region;
+            $("zoom").value = view.zoom;
+          }
+        } catch {}
       frame = Math.min(frame, (doc.meta.frameCount || 1) - 1);
       $("path").value = doc.meta.path;
       $("editor").hidden = !doc.meta.frameCount || !doc.previewAvailable;
@@ -574,14 +656,66 @@
       });
     $("prepare").onclick = () =>
       work(() => queued("prepare", { audio: +$("previewAudio").value }));
+    let regionPositionKey = "",
+      thumbVersion = 0,
+      thumbTimer;
+    async function visibleThumbs() {
+      if (!doc?.previewAvailable || +$("zoom").value === 1) return;
+      const version = ++thumbVersion,
+        w = $("timeline").clientWidth,
+        left = $("timelineViewport").scrollLeft,
+        width = $("timelineViewport").clientWidth;
+      const first = Math.floor(left / 120),
+        last = Math.min(Math.ceil(w / 120), Math.ceil((left + width) / 120));
+      const nodes = await Promise.all(
+        Array.from({ length: last - first }, async (_, j) => {
+          const i = first + j,
+            time = Math.min(
+              doc.meta.timelineDuration - 0.001,
+              ((i * 120) / w) * doc.meta.timelineDuration,
+            ),
+            pos = await call("position", { id: doc.id, time });
+          const image = el("img");
+          image.src = `/scenepack/${doc.id}/thumb?frame=${pos.frame}`;
+          image.alt = "Source frame " + pos.frame;
+          image.style.left = i * 120 + "px";
+          return image;
+        }),
+      );
+      if (version === thumbVersion) $("thumbs").replaceChildren(...nodes);
+    }
+    $("timelineViewport").onscroll = () => {
+      clearTimeout(thumbTimer);
+      thumbTimer = setTimeout(() => work(visibleThumbs), 150);
+    };
+    new ResizeObserver(() => {
+      if (doc?.previewAvailable) drawTimeline();
+    }).observe($("timelineViewport"));
     function paintPosition() {
       const duration = doc.meta.timelineDuration;
       $("seek").value = frame;
       $("frame").value = frame;
       $("head").style.left = (100 * $("player").currentTime) / duration + "%";
-      $("region").style.left = (100 * region[0]) / doc.meta.frameCount + "%";
-      $("region").style.width =
-        (100 * Math.max(0, region[1] - region[0])) / doc.meta.frameCount + "%";
+      const key = doc.id + ":" + region.join(":");
+      if (key !== regionPositionKey) {
+        regionPositionKey = key;
+        Promise.all(
+          region.map((n) =>
+            call("position", {
+              id: doc.id,
+              frame: Math.min(doc.meta.frameCount, Math.max(0, n)),
+            }),
+          ),
+        )
+          .then((p) => {
+            if (regionPositionKey === key) {
+              $("region").style.left = (100 * p[0].time) / duration + "%";
+              $("region").style.width =
+                (100 * Math.max(0, p[1].time - p[0].time)) / duration + "%";
+            }
+          })
+          .catch((e) => say(e.message));
+      }
       $("regionLabel").textContent = region.join(" → ");
     }
     async function seek(n) {
@@ -691,6 +825,12 @@
           ? $("unknown").checked
           : !chosen.length ||
             ($("filterMode").value === "all"
+              ? chosen.length < 2
+                ? chosen.every((k) => c.characters.includes(k))
+                : (c.coappearances || []).some((group) =>
+                    chosen.every((k) => group.includes(k)),
+                  )
+              : $("filterMode").value === "all_scene"
               ? chosen.every((k) => c.characters.includes(k))
               : chosen.some((k) => c.characters.includes(k))),
       );
@@ -707,13 +847,56 @@
     $("clearSelection").onclick = () => work(() => select([]));
     for (const key of ["filter", "filterMode", "unknown"])
       $(key).onchange = drawClips;
+    let clipPage = 0,
+      characterPage = 0;
+    $("previousClips").onclick = () => {
+      clipPage = Math.max(0, clipPage - 1);
+      drawClips();
+    };
+    $("nextClips").onclick = () => {
+      clipPage++;
+      drawClips();
+    };
+    function filteredCharacters() {
+      return doc.state.characters.filter((c) =>
+        c.name.toLowerCase().includes($("characterSearch").value.toLowerCase()),
+      );
+    }
+    function visibleCharacters() {
+      const rows = filteredCharacters();
+      characterPage = Math.min(
+        characterPage,
+        Math.max(0, Math.ceil(rows.length / 12) - 1),
+      );
+      return rows.slice(characterPage * 12, characterPage * 12 + 12);
+    }
+    $("characterSearch").oninput = () => {
+      characterPage = 0;
+      drawCharacters();
+    };
+    $("previousCharacters").onclick = () => {
+      characterPage = Math.max(0, characterPage - 1);
+      drawCharacters();
+    };
+    $("nextCharacters").onclick = () => {
+      characterPage++;
+      drawCharacters();
+    };
     function drawClips() {
       $("clips").replaceChildren();
       const rows = visible();
       $(
         "clipCount",
       ).textContent = `${rows.length} visible / ${doc.clips.length} clips · ${doc.state.selected.length} explicitly selected for export`;
-      for (const c of rows) {
+      clipPage = Math.min(
+        clipPage,
+        Math.max(0, Math.ceil(rows.length / 24) - 1),
+      );
+      $("clipPage").textContent = `Page ${clipPage + 1} / ${Math.max(
+        1,
+        Math.ceil(rows.length / 24),
+      )}`;
+      for (const c of rows.slice(clipPage * 24, clipPage * 24 + 24)) {
         const box = el("div");
         box.className = "card";
         const check = el("input");
@@ -764,9 +947,19 @@
         }
         const primary = el("select");
         primary.setAttribute("aria-label", "Primary character in clip " + c.id);
-        for (const character of doc.state.characters)
-          primary.add(new Option(character.name, character.id));
-        primary.value = c.primary || "";
+        function primaryChoices() {
+          const selected = [...assigned.selectedOptions].map((o) => o.value),
+            old = primary.value;
+          primary.replaceChildren(
+            ...doc.state.characters
+              .filter((c) => selected.includes(c.id))
+              .map((c) => new Option(c.name, c.id)),
+          );
+          if (selected.includes(old)) primary.value = old;
+        }
+        assigned.onchange = primaryChoices;
+        primaryChoices();
+        primary.value = c.primary || primary.value;
         box.append(
           assigned,
           primary,
@@ -782,6 +975,15 @@
         $("clips").append(box);
       }
     }
+    let cutPage = 0;
+    $("previousCuts").onclick = () => {
+      cutPage = Math.max(0, cutPage - 1);
+      render();
+    };
+    $("nextCuts").onclick = () => {
+      cutPage++;
+      render();
+    };
     function render() {
       if (!doc.meta.frameCount) return;
       $("undo").disabled = !doc.canUndo;
@@ -796,7 +998,14 @@
       );
       $("marks").replaceChildren();
       $("cuts").replaceChildren();
-      for (const cut of doc.state.cuts) {
+      cutPage = Math.min(
+        cutPage,
+        Math.max(0, Math.ceil(doc.state.cuts.length / 40) - 1),
+      );
+      $("cutPage").textContent = `${doc.state.cuts.length} boundaries · page ${
+        cutPage + 1
+      }`;
+      for (const [cutIndex, cut] of doc.state.cuts.entries()) {
         const mark = el("button");
         mark.className = "cut " + cut.status;
         mark.title = `${cut.kind} · frame ${cut.frame} · ${cut.status}`;
@@ -832,6 +1041,7 @@
           });
         };
         $("marks").append(mark);
+        if (cutIndex < cutPage * 40 || cutIndex >= cutPage * 40 + 40) continue;
         const card = el("div");
         card.className = "card";
         card.append(
@@ -907,7 +1117,10 @@
         $("thumbs").append(image);
       }
     }
-    $("zoom").oninput = drawTimeline;
+    $("zoom").oninput = () => {
+      drawTimeline();
+      work(visibleThumbs);
+    };
     $("timeline").onpointerdown = (e) => {
       if (e.target.classList.contains("cut")) return;
       const r = $("timeline").getBoundingClientRect();
@@ -940,7 +1153,10 @@
     };
     function drawCharacters() {
       $("characters").replaceChildren();
-      for (const c of doc.state.characters) {
+      $("characterPage").textContent = `${
+        filteredCharacters().length
+      } matching characters · page ${characterPage + 1}`;
+      for (const c of visibleCharacters()) {
         const box = el("div");
         box.className = "card";
         const name = el("input");
@@ -973,7 +1189,7 @@
       work(async () => {
         if (!window.characterSetup)
           throw Error(
-            "Character analysis is not yet installed in this development milestone",
+            "Character controls failed to load. Reload the workspace and check the installed files.",
           );
         await window.characterSetup();
       });
@@ -1005,7 +1221,43 @@
             "p",
             "Review requested and actual keyframe ranges, filenames and audio options. Only these clips will be exported. Original media is never overwritten.",
           ),
-          el("pre", JSON.stringify(review, null, 2)),
+          el(
+            "p",
+            `Source: ${review.source}. Exporting ${
+              review.clips.length
+            } selected clips. ${
+              settings.mode === "copy"
+                ? "Stream copy with outward keyframe snapping"
+                : "Accurate video re-encoding"
+            }. Audio: ${settings.audio}.`,
+          ),
+          el(
+            "pre",
+            review.name +
+              "/\n" +
+              review.clips
+                .flatMap((c) => c.files.map((f) => "    " + f))
+                .join("\n") +
+              "\n    scenes.json",
+          ),
+          ...review.clips.map((c) =>
+            el(
+              "p",
+              `Requested frames ${c.startFrame}–${
+                c.endFrame - 1
+              } (${c.start.toFixed(6)}–${c.end.toFixed(6)} s); actual ${
+                c.actualStartFrame
+              }–${c.actualEndFrame - 1} (${c.actualStart.toFixed(
+                6,
+              )}–${c.actualEnd.toFixed(6)} s). ${c.warning}`,
+            ),
+          ),
+          el(
+            "p",
+            settings.timeline
+              ? "EDL/FCPXML are experimental integer-CFR exports. Resolve import, source relinking and audio require manual validation."
+              : "Only selected scenes and the original timestamp/frame manifest will be exported. Existing output folders receive an unused number.",
+          ),
           button("Confirm scene export", async () => {
             $("dialog").close();
             await queued("export", {

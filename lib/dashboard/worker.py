@@ -19,6 +19,9 @@ def process(tool, data, work):
     def progress(percent):
         emit(dict(percent=percent))
 
+    if tool=='video':
+        import video_tools
+        return video_tools.process(data,work,progress)
     if tool=='scenepack':
         import scenepack
         import scene_models

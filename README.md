@@ -648,3 +648,15 @@ uncertainty, merge/split/reassignment and manual labels that survive reanalysis.
 `bin/media-tools-setup-scenes` installs optional CPU dependencies without
 fetching models. Limited real model inference was tested with permitted fixtures;
 production matching accuracy and AMD model acceleration are not claimed.
+
+### Video Workbench
+
+Phase 5 also adds reviewed target-size compression/upload presets, joining and
+remuxing, audio/subtitle management, frames/GIF/WebP/contact sheets, speed/pitch,
+stabilisation, diagnostics/recovery, proxies/CFR, LUT/aspect previews, beat/Resolve
+markers, LRC-to-SRT and phone/social presets. The existing scene workspace supplies
+the lossless/frame-accurate cutter. Queue, history, safe option presets, file
+handoff and shared output settings are reused; every result is a new output.
+
+See [Video Workbench](docs/video-workbench.md) and the
+[Phase 5 audit](docs/phase-5-final-audit.md) for exact coverage and practical limits.
