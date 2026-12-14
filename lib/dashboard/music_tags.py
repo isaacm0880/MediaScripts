@@ -65,7 +65,7 @@ def write(raw, easy, changes):
         try:
             if values:
                 easy[key] = values
-            elif key in easy:
+            else:
                 del easy[key]
         except (KeyError, ValueError):
             if isinstance(raw.tags, ID3):

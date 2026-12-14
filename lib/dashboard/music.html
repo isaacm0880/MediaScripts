@@ -364,6 +364,10 @@
     }
     function chosen() {
       if (!selected.size) throw Error("Select one or more tracks");
+      if ([...selected].some((path) => !rows.some((r) => r.path === path)))
+        throw Error(
+          "Selection includes tracks outside the displayed page. Clear selection and select this page before continuing.",
+        );
       return [...selected];
     }
     let viewVersion = 0;
@@ -376,6 +380,7 @@
         desc,
         offset,
       });
+      if (version !== viewVersion) return;
       rows = r.rows;
       fields = r.fields;
       $("stats").textContent =
@@ -439,6 +444,7 @@
         tr.classList.toggle("selected", selected.has(r.path));
         const c = el("input");
         c.type = "checkbox";
+        c.dataset.path = r.path;
         c.checked = selected.has(r.path);
         c.onchange = () => {
           if (c.checked) selected.add(r.path);
@@ -474,8 +480,7 @@
         $("grid").append(
           button("♫ " + name + " · " + tracks.length, async () => {
             selected = new Set(tracks.map((t) => t.path));
-            editor();
-            await load();
+            updateSelection();
           }),
         );
       if (grid) {
@@ -495,9 +500,11 @@
             .catch(() => {});
         }
       }
+      editor();
+      const facets = await call("facets", { field: $("browse").value });
+      if (version !== viewVersion) return;
       $("facets").replaceChildren();
-      for (const value of (await call("facets", { field: $("browse").value }))
-        .values) {
+      for (const value of facets.values) {
         $("facets").append(
           button(value, async () => {
             $("search").value = value;
@@ -505,6 +512,12 @@
             await load();
           }),
         );
+      }
+    }
+    function updateSelection() {
+      for (const c of $("table").querySelectorAll("input[type=checkbox]")) {
+        c.checked = selected.has(c.dataset.path);
+        c.closest("tr").classList.toggle("selected", c.checked);
       }
       editor();
     }
@@ -733,6 +746,9 @@
     $("direction").onclick = () =>
       work(async () => {
         desc = !desc;
+        $("direction").textContent = desc ? "↓" : "↑";
+        config.desc = desc;
+        await saveConfig();
         await load();
       });
     $("view").onclick = () => {
@@ -744,13 +760,11 @@
     };
     $("selectAll").onclick = () => {
       for (const r of rows) selected.add(r.path);
-      editor();
-      load();
+      updateSelection();
     };
     $("clear").onclick = () => {
       selected.clear();
-      editor();
-      load();
+      updateSelection();
     };
     $("prev").onclick = () =>
       work(async () => {
@@ -851,9 +865,10 @@
           query,
           kind,
           button("Search MusicBrainz", async () => {
+            const searchKind = kind.value;
             const r = await call("search", {
               query: query.value,
-              kind: kind.value,
+              kind: searchKind,
             });
             results.replaceChildren();
             for (const candidate of (r.releases || r.recordings || []).sort(
@@ -881,7 +896,7 @@
                 ),
                 button("Compare", async () => {
                   const release =
-                    kind.value === "release"
+                    searchKind === "release"
                       ? await call("release", { id: candidate.id })
                       : candidate;
                   const tracks = (release.media || []).flatMap((m) =>
@@ -1033,7 +1048,7 @@
                   );
                   results.replaceChildren(panel);
                 }),
-                button("Available artwork", async () => {
+                searchKind === "release" ? button("Available artwork", async () => {
                   const art = await call("artwork", { id: candidate.id });
                   results.replaceChildren();
                   for (const pic of art.images) {
@@ -1081,7 +1096,7 @@
                     );
                     results.append(card);
                   }
-                }),
+                }) : el("p", "Choose an album release to find artwork."),
               );
               results.append(item);
             }
@@ -1275,6 +1290,8 @@
     work(async () => {
       await libraries();
       $("sort").value = config.sort || "path";
+      desc = !!config.desc;
+      $("direction").textContent = desc ? "↓" : "↑";
       await load();
     });
   </script>

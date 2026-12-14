@@ -40,22 +40,30 @@ class Music(unittest.TestCase):
                 p = self.make(ext)
                 before = music.filehash(p)
                 digest = music.audiohash(p)
+                changes = {key: ["Test"] for key in music.FIELDS}
+                changes.update(
+                    title=["Correct"],
+                    artist=["One", "Two"],
+                    date=["2026-12-14"],
+                    originaldate=["1999"],
+                    tracknumber=["1/12"],
+                    discnumber=["1/2"],
+                    bpm=["120"],
+                    lyrics=["[00:00.00]Hello"],
+                    musicbrainz_trackid=["11111111-1111-1111-1111-111111111111"],
+                )
                 music.scan(self.root)
                 plan = music.plan(
                     dict(
                         paths=[str(p)],
-                        changes={
-                            "title": ["Correct"],
-                            "artist": ["One", "Two"],
-                            "lyrics": ["[00:00.00]Hello"],
-                        },
+                        changes=changes,
                     )
                 )
                 music.execute(plan["id"])
                 self.assertEqual(music.audiohash(p), digest)
                 tags = music.read(p)[0]
-                self.assertEqual(tags["title"], ["Correct"])
-                self.assertIn("Hello", tags["lyrics"][0])
+                for key, value in changes.items():
+                    self.assertEqual(tags[key], value, key)
                 row = music.api(dict(action="history"))["rows"][-1 if False else 0]
                 music.undo(row["id"])
                 self.assertEqual(music.filehash(p), before)
@@ -73,6 +81,34 @@ class Music(unittest.TestCase):
         with self.assertRaises(ValueError):
             music.execute(plan["id"])
         self.assertIn("Unavailable", music.scan(self.root / "missing")["message"])
+
+    def test_explicit_extra_field_removal(self):
+        for ext in ("mp3", "flac", "m4a", "ogg", "opus"):
+            with self.subTest(ext=ext):
+                p = self.make(ext)
+                changes = {
+                    "lyrics": ["[00:00.00]Hello"],
+                    "comment": ["Remove this"],
+                    "originaldate": ["1999"],
+                    "PRIVATE": ["Remove this too"],
+                }
+                music.save_tags(p, {**changes, "composer": ["Preserve me"]})
+                before = music.filehash(p)
+                digest = music.audiohash(p)
+                music.scan(self.root)
+                plan = music.plan(
+                    dict(paths=[str(p)], changes={k: [] for k in changes})
+                )
+                music.execute(plan["id"])
+                tags = music.read(p)[0]
+                self.assertFalse(
+                    set(k.lower() for k in tags) & {k.lower() for k in changes}
+                )
+                self.assertEqual(tags["composer"], ["Preserve me"])
+                self.assertEqual(music.audiohash(p), digest)
+                row = music.api(dict(action="history"))["rows"][0]
+                music.undo(row["id"])
+                self.assertEqual(music.filehash(p), before)
 
     def test_bad_field_preserves_source(self):
         p = self.make("flac")
@@ -196,3 +232,42 @@ class Music(unittest.TestCase):
             )
         music.undo(r["id"])
         self.assertEqual(music.filehash(p), original)
+
+    def test_portable_template_validation(self):
+        p = self.make("flac")
+        music.scan(self.root)
+        for template in ("bad:name", "bad\\name", "bad?name", "CON", "../escape"):
+            with self.subTest(template=template), self.assertRaises(ValueError):
+                music.plan(dict(paths=[str(p)], changes={}, template=template))
+
+    def test_restore_interrupted_move(self):
+        import shutil
+
+        p = self.make("flac")
+        original = music.filehash(p)
+        for state in ("original_intact", "destination_missing", "external_destination"):
+            with self.subTest(state=state):
+                music.scan(self.root)
+                plan = music.plan(
+                    dict(paths=[str(p)], changes={"title": ["New"]}, template="moved")
+                )
+                music.execute(plan["id"])
+                row = music.api(dict(action="history"))["rows"][0]
+                dest = Path(row["dest"])
+                if state == "destination_missing":
+                    dest.unlink()
+                else:
+                    shutil.copy2(row["backup"], p)
+                if state == "external_destination":
+                    dest.write_bytes(b"External changes")
+                    with self.assertRaises(ValueError):
+                        music.undo(row["id"])
+                    self.assertEqual(dest.read_bytes(), b"External changes")
+                    self.assertEqual(music.filehash(p), original)
+                    continue
+                music.undo(row["id"])
+                self.assertFalse(dest.exists())
+                self.assertEqual(music.filehash(p), original)
+                self.assertEqual(
+                    music.api(dict(action="history"))["rows"][0]["status"], "restored"
+                )

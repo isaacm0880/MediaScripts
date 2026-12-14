@@ -294,6 +294,7 @@ def plan(d):
             for part in Path(relative).parts:
                 if (
                     not part
+                    or re.search(r'[<>:"\\|?*\x00-\x1f]', part)
                     or part.endswith((" ", "."))
                     or re.fullmatch(
                         r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", part
@@ -345,7 +346,7 @@ def save_tags(p, changes):
         try:
             if values:
                 f[key] = values
-            elif key in f:
+            else:
                 del f[key]
             f.save()
         except (KeyError, ValueError):
@@ -481,7 +482,13 @@ def undo(key):
     if dest.exists() and filehash(dest) not in (r.get("after"), r["before"]):
         raise ValueError("External changes prevent automatic restoration")
     if dest != p and p.exists():
-        if filehash(p) == r["before"] and not dest.exists():
+        if filehash(p) == r["before"]:
+            # A move may have stopped after copying the destination but before
+            # unlinking the intact original. Only remove our verified copy.
+            if dest.exists():
+                if filehash(dest) != r.get("after"):
+                    raise ValueError("External changes prevent automatic restoration")
+                dest.unlink()
             r["status"] = "restored"
             with db() as c:
                 c.execute(
@@ -497,7 +504,7 @@ def undo(key):
             raise ValueError("Backup damaged")
         os.replace(tmp, p)
         if dest != p:
-            dest.unlink()
+            dest.unlink(missing_ok=True)
     finally:
         Path(tmp).unlink(missing_ok=True)
     side = r.get("sidecar")
