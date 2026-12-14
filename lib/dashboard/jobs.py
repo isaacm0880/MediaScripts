@@ -39,6 +39,7 @@ class Jobs:
         self.active = None
         self.db = sqlite3.connect(root/'history.sqlite', check_same_thread=False)
         self.db.execute('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, record TEXT)')
+        self.db.execute('CREATE TABLE IF NOT EXISTS presets (name TEXT PRIMARY KEY, record TEXT)')
         for job in self.all():
             if job['status'] in ('queued', 'running'):
                 self.save(job, status='interrupted', error='Dashboard stopped. Retry explicitly.')
@@ -77,7 +78,22 @@ class Jobs:
         with self.lock:
             action = request['action']
             if action == 'list':
-                return dict(jobs=self.all())
+                return dict(jobs=self.all(), presets={name: json.loads(record)
+                    for name, record in self.db.execute('SELECT name,record FROM presets ORDER BY name')})
+            if action == 'preset':
+                job = self.get(request['id'])
+                name = request['name'].strip()
+                if not 1 <= len(name) <= 80:
+                    raise ValueError('Enter a preset name of 1–80 characters.')
+                options = {k:v for k,v in job['data'].items() if k not in ('path','choose')}
+                with self.db:
+                    self.db.execute('INSERT INTO presets VALUES (?,?)',
+                                    (name, json.dumps(dict(tool=job['tool'], data=options))))
+                return {}
+            if action == 'forget':
+                with self.db:
+                    self.db.execute('DELETE FROM presets WHERE name=?', (request['name'],))
+                return {}
             if action == 'clear':
                 with self.db:
                     for job in self.all():
@@ -145,6 +161,10 @@ class Jobs:
                 return
             if proc.returncode or 'error' in result or 'output' not in result:
                 raise ValueError(result.get('error') or 'Worker stopped unexpectedly.')
+            if not result['output'] and result.get('message'):
+                self.save(job, status='completed', result=result, percent=100,
+                          elapsed=time.time()-job['started'])
+                return
             source = Path(result['output'])
             if source.parent != work:
                 raise ValueError('Unexpected output location.')

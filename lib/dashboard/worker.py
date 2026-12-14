@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 
-from server import apps
+from server import apps, MEDIA, export
 
 
 def emit(value):
@@ -11,6 +11,12 @@ def emit(value):
 
 
 def process(tool, data, work):
+    if tool in MEDIA:
+        result = export(tool, data, work)
+        files = [p for p in work.iterdir() if p.is_file()]
+        if files:
+            return dict(output=str(files[0]))
+        return dict(output='', message=result['message'])
     app = apps[tool]
     app.on_progress = lambda percent: emit(dict(percent=percent))
     if tool == 'crop':

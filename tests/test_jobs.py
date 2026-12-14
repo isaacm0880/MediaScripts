@@ -52,3 +52,12 @@ class QueueTest(unittest.TestCase):
         source.write_bytes(b'original')
         self.assertEqual(publish(source, self.root), str(self.root/'song (1)'))
         self.assertEqual(source.read_bytes(), b'original')
+
+    def test_preset_survives_clear(self):
+        key = self.jobs.submit('trim', dict(action='enqueue', tolerance=5,
+                               path=str(self.root/'missing'), choose=True), self.root)['job']
+        self.wait(key, 'failed')
+        self.jobs.action(dict(action='preset', id=key, name='Trim'))
+        self.jobs.action(dict(action='clear'))
+        preset = self.jobs.action(dict(action='list'))['presets']['Trim']
+        self.assertEqual(preset['data'], dict(action='enqueue', tolerance=5))

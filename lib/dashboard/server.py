@@ -18,6 +18,7 @@ sys.path.insert(0, str(LIB / 'frameconvert'))
 sys.path.insert(0, str(LIB))
 sys.path.insert(0, str(HERE))
 from jobs import Jobs
+import system_info
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('png', 'trim', 'cover', 'square')
@@ -61,14 +62,14 @@ def artwork(src, target, square):
         '0:' + str(art['index']), '-frames:v', '1', *options, str(target))
 
 
-def export(name, data):
+def export(name, data, work=None):
     app = apps[name]
     src = Path(data['path']).expanduser().resolve(strict=True)
     if not src.is_file():
         raise ValueError('Select a file.')
     configured = cli_settings('image-to-png')['OUT_DIR'] if name == 'png' else ''
-    folder = destination(name, src, configured,
-                         app.stage and src.parent == Path(app.stage.name).resolve(), data.get('choose'))
+    folder = work or destination(name, src, configured,
+                         str(src) in uploads, data.get('choose'))
     if folder is None:
         pick = app.dialog('--getexistingdirectory', app.downloads if app.downloads.exists() else Path.home())
         if not pick:
@@ -135,6 +136,8 @@ def desktop(name, data):
     global presence, presence_log
     action = data['action']
     if name == 'settings':
+        if action == 'system':
+            return system_info.inspect()
         if action == 'load':
             return dict(folders=load_folders())
         if action == 'save':
@@ -253,13 +256,10 @@ class Dashboard(BaseHTTPRequestHandler):
                 size = int(self.headers['Content-Length'])
                 if endpoint == 'drop' and self.tool in (*VIDEO,*MEDIA) and size > 0 and self.headers.get('Content-Type') == 'application/octet-stream':
                     app = apps[self.tool]
-                    if self.tool in VIDEO:
-                        result = app.receive(self, size) if self.tool == 'crop' else app.drop(self, size)
-                        attr = 'staged' if self.tool == 'crop' else 'stage'
-                        uploads[result['path']] = getattr(app, attr)
-                        setattr(app, attr, None)
-                    else:
-                        result = app.drop(self, size)
+                    result = app.receive(self, size) if self.tool == 'crop' else app.drop(self, size)
+                    attr = 'staged' if self.tool == 'crop' else 'stage'
+                    uploads[result['path']] = getattr(app, attr)
+                    setattr(app, attr, None)
                 elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= 32768:
                     data = json.loads(self.rfile.read(size))
                     if self.tool == 'queue':
@@ -278,6 +278,8 @@ class Dashboard(BaseHTTPRequestHandler):
                         result = desktop(self.tool, data)
                     elif data['action'] in ('pick','match'):
                         result = apps[self.tool].handle(data)
+                    elif data['action'] == 'enqueue':
+                        result = enqueue(self.tool, data)
                     elif data['action'] == 'export':
                         result = export(self.tool, data)
                     else:

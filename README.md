@@ -369,3 +369,11 @@ paths, options and errors in `$XDG_STATE_HOME/media-tools/history.sqlite`
 Browser uploads stay in temporary storage for this session. Re-select them
 after restart. Select a permanent writable output directory on a filesystem
 supporting hard links. Publishing a finished file never replaces an existing name.
+
+Use **Save preset** on a job, then select multiple files or paste one path per
+line in Queue. Presets reuse exact stream indices and crop geometry. Check
+that the inputs match. Saved output folders apply afresh. **Send to** loads
+a completed file into another editor for review before exporting again.
+**Settings → Dependencies & hardware** checks local tools, encoders, VA-API
+profiles, home disk space and optional AI support. A listed encoder alone
+does not confirm that a particular device can run it.

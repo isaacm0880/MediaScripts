@@ -13,7 +13,7 @@ h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.05em;margin:0 0 24px}h2{font-
 svg{width:34px;height:34px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;padding:5px;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:9px}
 strong,p{grid-column:1/-1}strong{font-size:18px;letter-spacing:-.4px;margin-top:6px}p{color:#adb9c0;line-height:1.55;margin:0;overflow-wrap:anywhere}
 i{font:20px system-ui;color:#829095}iframe{border:none;width:100%;height:calc(100dvh - 68px);display:block}[hidden]{display:none!important}
-select,input,button{background:#242a2d;color:inherit;border:1px solid #41494e;border-radius:9px;padding:12px;font:inherit;min-width:0}
+textarea{width:100%}summary{cursor:pointer}textarea,select,input,button{background:#242a2d;color:inherit;border:1px solid #41494e;border-radius:9px;padding:12px;font:inherit;min-width:0}
 input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:pointer;font-weight:600;white-space:nowrap}button:hover{border-color:#b2f581}
 .primary{background:#b2f581;color:#172111}section{max-width:760px;margin:auto}label,section p,.row{display:block;margin:18px 0}
 .row{display:flex;gap:10px;align-items:center}#zone{border:1px dashed #536064;border-radius:12px;padding:32px 12px;text-align:center}
@@ -24,7 +24,8 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><a href="#queue" style="font:inherit;letter-spacing:0">Queue</a><a href="#settings" style="font:inherit;letter-spacing:0">Settings</a><small>● Local processing</small></header>
 <main id="home"><h1>Media tools</h1></main>
 <main id="settings" hidden><section>
-<h1>Export folders</h1>
+<h1>Settings</h1><details><summary>Dependencies &amp; hardware</summary>
+<p><button id="inspect">Check this machine</button></p><div id="report"></div></details><h2>Export folders</h2>
 <p>Set one default for all web tools, then override it for individual tools. Leave a field blank to inherit the default.</p>
 <fieldset id="folderFields" disabled>
 <div id="folderRows"></div>
@@ -33,6 +34,13 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 </fieldset><p role="status" id="folderStatus"></p>
 </section></main>
 <main hidden id="queue"><section><h1>Queue &amp; history</h1>
+<p>Use Save preset on any job to repeat its settings on a batch.</p>
+<fieldset hidden id="batch">
+<div class="row"><select id="presets" aria-label="Preset"></select><button id="forget">Delete preset</button></div>
+<label>Browse or drop multiple files<input multiple type="file" id="batchFiles"></label>
+<label>Or paste absolute paths, one per line<textarea id="batchPaths" rows="3"></textarea></label>
+<p>Uses saved export folders. Browser copies without a default prompt individually.</p>
+<button class="primary" id="batchRun">Queue batch</button><p id="batchStatus" role="status"></p></fieldset>
 <button id="clear">Clear finished history</button><p id="queueStatus" role="status"></p></section>
 <div id="history"></div></main>
 <div id="video"></div>
@@ -80,12 +88,86 @@ for(const [title,color,ids] of groups){
   grid.append(a)
  }
 }
+let presets={},lastList='';
+const exporters=()=>[...groups[0][2],...groups[1][2]];
+function sendTo(id,path){
+ if(groups[0][2].includes(id)){
+  location.hash=id;route();
+  const frame=$('frame-'+id);
+  const load=()=>{
+   const doc=frame.contentDocument,input=doc.getElementById('path');
+   input.value=path;input.dispatchEvent(new Event('input'));
+   doc.getElementById(id==='crop'?'analyse':'load').click()
+  };
+  if(frame.contentDocument?.getElementById('path'))load();else frame.addEventListener('load',load,{once:true})
+ }else{
+  Object.assign(state(id),{path,message:'Ready to export.'});location.hash=id;route()
+ }
+}
+function jobActions(box,job){
+ const save=document.createElement('button');save.textContent='Save preset';
+ save.onclick=async()=>{
+  const name=prompt('Name these settings (without input or output paths)');
+  if(name)try{await request('queue',{action:'preset',id:job.id,name});queueAction()}catch(e){alert(e.message)}
+ };
+ box.append(' ',save);
+ if(job.result?.message){
+  const p=document.createElement('p');p.textContent=job.result.message;box.append(p)
+ }
+ if(!job.result?.output)return;
+ const select=document.createElement('select');select.add(new Option('Send to…',''));
+ for(const id of exporters())select.add(new Option(tools[id][0],id));
+ select.onchange=()=>{if(select.value)sendTo(select.value,job.result.output)};
+ box.append(' ',select)
+}
+function updatePresets(next){
+ if(JSON.stringify(next)===JSON.stringify(presets))return;
+ presets=next;
+ const select=$('presets'),previous=select.value;select.replaceChildren();
+ for(const [name,p] of Object.entries(next))select.add(new Option(tools[p.tool][0]+' · '+name,name));
+ if(Object.hasOwn(next,previous))select.value=previous;
+ $('batch').hidden=!select.length
+}
+$('forget').onclick=async()=>{
+ try{await request('queue',{action:'forget',name:$('presets').value});queueAction()}catch(e){alert(e.message)}
+};
+$('batchRun').onclick=async()=>{
+ const preset=presets[$('presets').value],files=Array.from($('batchFiles').files);
+ const paths=$('batchPaths').value.split(/\r?\n/).filter(Boolean);
+ $('batchRun').disabled=true;
+ let count=0;
+ try{
+  for(const f of files)paths.push((await request(preset.tool,null,f)).path);
+  while(paths.length){
+   await request(preset.tool,{...preset.data,path:paths[0]});
+   count++;paths.shift()
+  }
+  $('batchFiles').value='';$('batchPaths').value='';
+  $('batchStatus').textContent=count?count+' exports queued.':'Select at least one file.';queueAction()
+ }catch(e){$('batchStatus').textContent=count+' queued. '+e.message}
+ finally{$('batchRun').disabled=false}
+};
+$('inspect').onclick=async()=>{
+ $('report').textContent='Checking…';
+ try{
+  const info=await request('settings',{action:'system'});
+  $('report').replaceChildren();
+  for(const [label,value] of Object.entries(info)){
+   const h=document.createElement('h2'),p=document.createElement('p');
+   h.textContent=label;p.textContent=value;$('report').append(h,p)
+  }
+ }catch(e){$('report').textContent=e.message}
+};
 tools.queue=['Processing queue'];
 $('nav').add(new Option('Queue & history','queue'));
 async function queueAction(action='list',id){
  try{
   const r=await request('queue',{action,id});
   if(action!=='list')return queueAction();
+  updatePresets(r.presets);
+  const snapshot=JSON.stringify(r.jobs);
+  if(lastList===snapshot&&!r.jobs.some(j=>j.status==='running'))return;
+  lastList=snapshot;
   $('queueStatus').textContent=r.jobs.length?'':'No exports yet.';
   const nodes=r.jobs.map(job=>{
    const box=document.createElement('section');
@@ -104,13 +186,13 @@ async function queueAction(action='list',id){
     if(job.percent!=null){bar.value=job.percent;add('span',' '+job.percent+'% ')}
    }
    if(!job.result)add('button',active?'Cancel':'Retry').onclick=()=>queueAction(active?'cancel':'retry',job.id);
-   return box
+   jobActions(box,job);return box
   });
   $('history').replaceChildren(...nodes)
  }catch(e){$('queueStatus').textContent=e.message}
 }
 $('clear').onclick=()=>queueAction('clear');
-setInterval(()=>{if(current==='queue')queueAction()},1200);
+setInterval(()=>{if(current==='queue'&&!$('history').contains(document.activeElement))queueAction()},1200);
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
 const folderKeys=['default',...groups[0][2],...groups[1][2]];
@@ -210,6 +292,9 @@ function execute(second){
   const action=id==='keyboard'?(second?'disable':'enable'):id==='presence'?(second?'stop':'start'):'export';
   const payload={action,path:s.path.trim(),tolerance:$('tolerance').value,choose:s.choose};
   if(action==='start'&&s.dirty)Object.assign(payload,{hide:$('hide').checked,id:$('app').value,key:$('key').value});
+  if(action==='export'){
+   await request(id,{...payload,action:'enqueue'});location.hash='queue';return 'Queued.'
+  }
   const r=await request(id,payload);
   if(action==='start')fillPresence(await request(id,{action:'settings'}));
   return r.message
@@ -219,6 +304,7 @@ $('run').onclick=()=>execute(false);$('secondary').onclick=()=>execute(true);
 window.ondragover=e=>{e.preventDefault();$('zone').classList.add('over')};
 window.ondragleave=()=>$('zone').classList.remove('over');
 window.ondrop=e=>{
+ if(current==='queue'&&e.target===$('batchFiles'))return;
  e.preventDefault();$('zone').classList.remove('over');if(!groups[1][2].includes(current))return;
  const files=e.dataTransfer.files,uri=e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(x=>x.startsWith('file:'));
  if(files.length!==1){$('message').textContent='Drop one file at a time.';return}

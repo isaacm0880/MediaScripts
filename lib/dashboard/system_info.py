@@ -1,0 +1,48 @@
+"""Read-only local capability checks."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+
+
+def model():
+    root = Path(os.getenv('U2NET_HOME') or Path.home()/'.u2net')
+    return next((p for p in (root/'u2net.onnx', root/'models/u2net/u2net.onnx')
+                 if p.is_file()), None)
+
+
+def ai_python():
+    return os.getenv('MEDIA_AI_PYTHON') or sys.executable
+
+
+def inspect():
+    names = 'ffmpeg ffprobe magick kdialog gimp dwebp avifdec vainfo qdbus6'.split()
+    info = {name: shutil.which(name) or 'Missing' for name in names}
+    info['Home storage'] = f'{shutil.disk_usage(Path.home()).free/2**30:.1f} GiB free'
+    info['U²-Net'] = str(model() or 'No local model')
+    try:
+        check = subprocess.run([ai_python(), '-c', 'import onnxruntime, PIL, numpy'],
+                               capture_output=True, timeout=10)
+        info['AI runtime'] = 'Missing packages' if check.returncode else ai_python()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info['AI runtime'] = str(exc)
+    if shutil.which('ffmpeg'):
+        result = subprocess.run(['ffmpeg','-hide_banner','-encoders'], capture_output=True, text=True)
+        info['Encoders'] = ', '.join(line.split()[1] for line in result.stdout.splitlines()
+                                     if line.startswith((' V',' A')) and '=' not in line)
+    info['VA-API'] = 'No render device detected. Use CPU presets.'
+    for node in Path('/dev/dri').glob('renderD*'):
+        info['VA-API'] = 'Select a CPU preset if the requested encode profile is unavailable.'
+        driver = (Path('/sys/class/drm')/node.name/'device/driver').resolve().name
+        info[str(node)] = driver
+        if shutil.which('vainfo'):
+            try:
+                result = subprocess.run(['vainfo','--display','drm','--device',str(node)],
+                                        capture_output=True, text=True, timeout=5)
+                info[str(node)] += ' · ' + (result.stderr[-300:] if result.returncode else
+                    ', '.join(line.strip() for line in result.stdout.splitlines()
+                              if 'EncSlice' in line or 'Driver version' in line))
+            except subprocess.TimeoutExpired:
+                info[str(node)] += ' · Probe timed out'
+    return info
