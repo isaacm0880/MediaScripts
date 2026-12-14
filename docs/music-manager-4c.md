@@ -1,5 +1,8 @@
 # Music Manager 4C — Artwork and Lyrics
 
+> Historical milestone record. See the [current Phase 4D guide](music-manager-4d.md)
+> and [final Phase 4 audit](phase-4-final-audit.md) for superseding work and limits.
+
 This extends d8a1493 on pre. Dedicated artwork, lyrics/timing and batch
 workspaces reuse existing library selection, queued writes, complete-file
 backups, Audio Studio previews and the restoration journal. No Phase 4D or

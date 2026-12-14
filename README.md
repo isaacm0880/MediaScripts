@@ -550,8 +550,21 @@ improvements and select drafts in **Review staged enrichment**. Only reviewed
 **Confirm write** changes files. Sidecar backups/restoration share the existing
 journal and refuse external modifications.
 
-See [Music Manager 4C](docs/music-manager-4c.md) for workflows, syntax, format
-limits, storage/recovery details and manual acceptance tests.
+See [Music Manager 4C](docs/music-manager-4c.md) for artwork/lyrics workflows.
+[Music Manager 4D](docs/music-manager-4d.md) adds named organisation presets,
+full-library filename/folder previews, batch filename extraction and fallback
+rules, no-overwrite collision handling, companion moves and explicit empty-folder
+cleanup. **Library settings**, **Draft recovery** and **Recovery** provide
+persistent preferences/drafts/undo, credential-free settings import/export,
+preview cleanup, and inspected resume/restoration/revalidation of interrupted
+operations. Lyrics timing now includes editable/draggable word markers and
+optional individual native ID3 language frames. WAV/AIFF and WavPack have
+additional metadata/artwork preservation tests.
+
+The [final Phase 4 audit](docs/phase-4-final-audit.md) distinguishes delivered
+features, practical limits and manual tests. Writes remain per-file; physical
+NAS/exFAT power-loss semantics and third-party timed-lyrics support require
+disposable-volume/player checks. Nothing from Phase 5, 6 or 7 is included.
 
 **Find metadata** explicitly contacts MusicBrainz. Search relevance is shown
 with each candidate. **Compare** aligns tracks one to one using title, track
@@ -603,3 +616,10 @@ Music Manager 4A/4B acceptance tests are in `tests/test_music_library.py`,
 `tests/browser_music_matching.py`. Browser scripts use disposable local servers
 and offline provider fixtures. See `docs/music-manager-4ab.md` for scoring,
 selection semantics and remaining manual checks.
+
+Phase 4D focused tests are in `tests/test_music_organisation.py`,
+`tests/test_music_state.py`, `tests/test_music_compatibility.py` and
+`tests/browser_music_manage.py`; artwork/lyrics coverage remains in
+`tests/test_music_enrich.py` and `tests/browser_music_content.py`.
+See [the final Phase 4 audit](docs/phase-4-final-audit.md) for exact regression
+results, format limits and remaining manual acceptance.

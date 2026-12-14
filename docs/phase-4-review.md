@@ -1,5 +1,8 @@
 # Phase 4 final verification and requirements review
 
+> Historical milestone record. See the [current Phase 4D guide](music-manager-4d.md)
+> and [final Phase 4 audit](phase-4-final-audit.md) for superseding work and limits.
+
 Reviewed on 2026-12-14, starting from `8a86523` on `pre`.
 The working tree was initially clean and the remote `pre` pointed to that
 commit. The installed `bin`, `lib` and README at
