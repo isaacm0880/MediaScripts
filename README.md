@@ -484,8 +484,19 @@ changed files. The SQLite index lives under
 Unavailable folders retain indexed entries. Device changes stop a scan rather
 than treating an unmounted NAS folder as an empty library. Preview renders
 FLAC on disk and streams it through the existing Audio Studio endpoint.
-Search and browse by tags or folder, switch between table and album views,
-and review missing tags, missing covers or matching audio packet hashes.
+Browse exact artist, album, genre and year values or descend through nested
+folders. Category lists are searchable and paginated. Filters, view mode,
+sorting and column preferences persist in the existing Music settings store.
+Switch between paginated track tables and album cards; cards represent whole
+albums across all pages, keeping release IDs/dates separate where present.
+**Select page** adds visible tracks; **Select all matching** snapshots every
+matching indexed path across pagination. Selection survives browsing, and the
+editor computes common/mixed values over the entire selection. Album cards
+select the full album even when a filename filter found only one track.
+Batch review and confirmed writes cover the entire selection; later scans do
+not silently add files to it. Table rendering remains limited to 200 rows and
+album rendering to 60 cards per page; neither limits batch operations.
+Review missing tags, missing covers or matching audio packet hashes.
 Duplicate flags are suggestions for review and never delete media.
 
 Select tracks and change only the fields you intend to write. Checkboxes

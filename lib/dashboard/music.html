@@ -204,9 +204,13 @@
           <option>artist</option>
           <option>album</option>
           <option>genre</option>
-          <option>date</option>
+          <option>year</option>
           <option>path</option>
         </select>
+        <input id="facetSearch" placeholder="Find a category" />
+        <button id="folderUp">Up folder</button>
+        <div id="activeFilters"></div>
+        <button id="resetFilters">Clear filters</button>
         <div id="facets"></div>
       </details>
     </aside>
@@ -228,6 +232,7 @@
       </div>
       <div class="row">
         <button id="selectAll">Select page</button
+        ><button id="selectMatching">Select all matching</button
         ><button id="clear">Clear</button><button id="play">Play</button
         ><button id="covers">Artwork</button
         ><button id="refresh">Refresh</button
@@ -305,6 +310,9 @@
     let config = {},
       rows = [],
       selected = new Set(),
+      selectedInfo = {tags:{}, mixed:[], fields:[]},
+      filters = {},
+      facetOffset = 0,
       fields = [],
       offset = 0,
       desc = false,
@@ -364,22 +372,14 @@
     }
     function chosen() {
       if (!selected.size) throw Error("Select one or more tracks");
-      if ([...selected].some((path) => !rows.some((r) => r.path === path)))
-        throw Error(
-          "Selection includes tracks outside the displayed page. Clear selection and select this page before continuing.",
-        );
       return [...selected];
     }
     let viewVersion = 0;
     async function load() {
       const version = ++viewVersion;
-      const r = await call("list", {
-        search: $("search").value,
-        flag: $("flag").value,
-        sort: $("sort").value,
-        desc,
-        offset,
-      });
+      const query = libraryQuery();
+      const r = await call("list", {...query, offset: grid ? 0 : offset});
+      const albumPage = grid ? await call("albums", {...query, offset}) : null;
       if (version !== viewVersion) return;
       rows = r.rows;
       fields = r.fields;
@@ -390,8 +390,10 @@
         " GiB · " +
         (r.stats.seconds / 3600).toFixed(1) +
         " hours";
-      $("page").textContent =
-        offset + 1 + "–" + Math.min(offset + 200, r.total) + " of " + r.total;
+      const total = grid ? albumPage.total : r.total, step = grid ? 60 : 200;
+      $("page").textContent = (total ? offset + 1 : 0) + "–" + Math.min(offset + step, total) + " of " + total;
+      $("prev").disabled = offset === 0;
+      $("next").disabled = offset + step >= total;
       const columns = config.columns || [
         "title",
         "artist",
@@ -449,7 +451,7 @@
         c.onchange = () => {
           if (c.checked) selected.add(r.path);
           else selected.delete(r.path);
-          editor();
+          work(editor);
           tr.classList.toggle("selected", c.checked);
         };
         const td = el("td");
@@ -467,73 +469,76 @@
       }
       $("table").replaceChildren(table);
       $("grid").replaceChildren();
-      const albums = new Map();
-      for (const r of rows) {
-        const key =
-          (r.tags.albumartist || r.tags.artist || []).join(" / ") +
-          " · " +
-          (r.tags.album || ["Unknown album"]).join(" / ");
-        if (!albums.has(key)) albums.set(key, []);
-        albums.get(key).push(r);
-      }
-      for (const [name, tracks] of albums)
-        $("grid").append(
-          button("♫ " + name + " · " + tracks.length, async () => {
-            selected = new Set(tracks.map((t) => t.path));
-            updateSelection();
-          }),
-        );
       if (grid) {
-        let index = 0;
-        for (const tracks of albums.values()) {
-          const card = $("grid").children[index++];
-          if (index > 30) break;
-          call("covers", { path: tracks[0].path, thumbnail: true })
-            .then((r) => {
+        const observer = new IntersectionObserver(entries => {
+          for (const entry of entries) if (entry.isIntersecting) {
+            observer.unobserve(entry.target);
+            call("covers", {path:entry.target.dataset.path, thumbnail:true}).then(r => {
               if (version !== viewVersion || !r.images.length) return;
-              const img = el("img");
-              img.src = r.images[0].src;
-              img.style.width = "100%";
-              img.loading = "lazy";
-              card.prepend(img);
-            })
-            .catch(() => {});
+              const img = el("img"); img.src = r.images[0].src;
+              img.style.width = "100%"; entry.target.prepend(img);
+            }).catch(() => {});
+          }
+        });
+        for (const album of albumPage.rows) {
+          const name = [...(album.tags.albumartist || album.tags.artist || []), ...(album.tags.album || ["Unknown album"])].join(" · ");
+          const card = button("♫ " + name + " · " + album.count, async () => {
+            const result = await call("selection", {query:{album:album.identity}});
+            selected = new Set(result.paths);
+            await updateSelection();
+          });
+          card.dataset.path = album.path;
+          $("grid").append(card); observer.observe(card);
         }
       }
-      editor();
-      const facets = await call("facets", { field: $("browse").value });
-      if (version !== viewVersion) return;
-      $("facets").replaceChildren();
-      for (const value of facets.values) {
-        $("facets").append(
-          button(value, async () => {
-            $("search").value = value;
-            offset = 0;
-            await load();
-          }),
-        );
-      }
+      await editor(false);
+      if (version === viewVersion) await loadFacets();
     }
-    function updateSelection() {
+    function libraryQuery() {
+      return {search:$("search").value, flag:$("flag").value, sort:$("sort").value, desc, filters};
+    }
+    async function persistView() {
+      config.libraryView = {...libraryQuery(), browse:$("browse").value, grid};
+      config.sort = $("sort").value; config.desc = desc;
+      await saveConfig();
+    }
+    let facetVersion = 0;
+    async function loadFacets(append=false) {
+      const version = ++facetVersion;
+      const r = await call("facets", {field:$("browse").value, query:libraryQuery(), parent:filters.folder || "", search:$("facetSearch").value, offset:facetOffset});
+      if (version !== facetVersion) return;
+      if (!append) $("facets").replaceChildren();
+      $("activeFilters").replaceChildren();
+      for (const [key,value] of Object.entries(filters)) $("activeFilters").append(button(key + ": " + value + " ×", async () => {
+        delete filters[key]; offset=0; facetOffset=0; await persistView(); await load();
+      }));
+      for (const value of r.values) $("facets").append(button(value, async () => {
+        filters[$("browse").value === "path" ? "folder" : $("browse").value] = value;
+        offset=0; facetOffset=0; await persistView(); await load();
+      }));
+      if (r.more) $("facets").append(button("More categories", async () => {
+        $("facets").lastElementChild.remove(); facetOffset+=100; await loadFacets(true);
+      }));
+    }
+    async function updateSelection() {
       for (const c of $("table").querySelectorAll("input[type=checkbox]")) {
         c.checked = selected.has(c.dataset.path);
         c.closest("tr").classList.toggle("selected", c.checked);
       }
-      editor();
+      await editor();
     }
-    function editor() {
-      stagedArt = null;
-      $("selection").textContent = selected.size + " selected";
+    let selectionVersion = 0;
+    async function editor(reset=true) {
+      const version = ++selectionVersion;
+      if (reset) {stagedArt = null; draft = {};}
+      $("selection").textContent = selected.size + " selected across the library";
       $("editor").replaceChildren();
-      draft = {};
-      const tracks = rows.filter((r) => selected.has(r.path));
-      for (const key of new Set([
-        ...fields,
-        ...tracks.flatMap((r) => Object.keys(r.tags)),
-      ]))
-        field(key, tracks);
+      const result = await call("selection", {paths:[...selected]});
+      if (version !== selectionVersion) return;
+      selectedInfo = result;
+      for (const key of result.fields) field(key);
     }
-    function field(key, tracks = rows.filter((r) => selected.has(r.path))) {
+    function field(key) {
       let label = el("label"),
         row = el("div", undefined, "row"),
         apply = el("input"),
@@ -544,11 +549,9 @@
       apply.type = lock.type = "checkbox";
       lock.checked = (config.locks || []).includes(key);
       apply.disabled = lock.checked;
-      const values = tracks.map((r) => (r.tags[key] || []).join(" | "));
-      input.value =
-        values.length && new Set(values).size === 1 ? values[0] : "";
-      input.placeholder =
-        new Set(values).size > 1 ? "Mixed values — unchanged" : "";
+      apply.checked = Object.hasOwn(draft,key);
+      input.value = draft[key] ?? (selectedInfo.tags[key] || []).join(" | ");
+      input.placeholder = selectedInfo.mixed.includes(key) ? "Mixed values — unchanged" : "";
       input.oninput = () => {
         apply.checked = true;
         draft[key] = input.value;
@@ -587,7 +590,7 @@
             await scanPath(path);
           }),
           button("Browse", async () => {
-            $("search").value = path;
+            filters.folder = path; offset=0; await persistView();
             await load();
           }),
         );
@@ -739,8 +742,8 @@
       $(id).onchange = () =>
         work(async () => {
           offset = 0;
-          config.sort = $("sort").value;
-          await saveConfig();
+          facetOffset=0;
+          await persistView();
           await load();
         });
     $("direction").onclick = () =>
@@ -748,7 +751,7 @@
         desc = !desc;
         $("direction").textContent = desc ? "↓" : "↑";
         config.desc = desc;
-        await saveConfig();
+        await persistView();
         await load();
       });
     $("view").onclick = () => {
@@ -756,24 +759,37 @@
       $("grid").hidden = !grid;
       $("table").hidden = grid;
       $("view").textContent = grid ? "Table" : "Albums";
-      work(load);
+      offset=0; work(async () => {await persistView(); await load();});
     };
-    $("selectAll").onclick = () => {
+    $("selectAll").onclick = () => work(async () => {
       for (const r of rows) selected.add(r.path);
-      updateSelection();
-    };
-    $("clear").onclick = () => {
-      selected.clear();
-      updateSelection();
-    };
+      await updateSelection();
+    });
+    $("selectMatching").onclick = () => work(async () => {
+      const result = await call("selection", {query:libraryQuery()});
+      selected = new Set(result.paths); await updateSelection();
+    });
+    $("clear").onclick = () => work(async () => {selected.clear(); await updateSelection();});
+    $("resetFilters").onclick = () => work(async () => {
+      filters={}; $("search").value=""; $("flag").value=""; offset=0; facetOffset=0;
+      await persistView(); await load();
+    });
+    $("folderUp").onclick = () => work(async () => {
+      const folder=filters.folder || "";
+      const parent=folder.slice(0,folder.lastIndexOf("/")) || "/";
+      if ((config.roots || []).includes(folder) || !folder) delete filters.folder;
+      else filters.folder=parent;
+      offset=0; facetOffset=0; await persistView(); await load();
+    });
+    $("facetSearch").onchange = () => {facetOffset=0; work(loadFacets);};
     $("prev").onclick = () =>
       work(async () => {
-        offset = Math.max(0, offset - 200);
+        offset = Math.max(0, offset - (grid ? 60 : 200));
         await load();
       });
     $("next").onclick = () =>
       work(async () => {
-        offset += 200;
+        offset += grid ? 60 : 200;
         await load();
       });
     async function play(r) {
@@ -797,7 +813,7 @@
       await $("player").play();
     }
     $("play").onclick = () =>
-      work(async () => play(rows.find((r) => r.path === chosen()[0])));
+      work(async () => play((await call("selection", {paths:[chosen()[0]]})).first));
     $("studio").onclick = () => {
       if (current) parent.sendTo("studio", current.path);
     };
@@ -846,7 +862,7 @@
     $("identify").onclick = () =>
       work(async () => {
         const paths = chosen(),
-          first = rows.find((r) => r.path === paths[0]),
+          first = (await call("selection", {paths:[paths[0]]})).first,
           body = el("div"),
           query = el("input");
         query.value = [
@@ -1289,8 +1305,14 @@
       });
     work(async () => {
       await libraries();
-      $("sort").value = config.sort || "path";
-      desc = !!config.desc;
+      const view = config.libraryView || {};
+      filters = view.filters || {};
+      $("search").value = view.search || ""; $("flag").value = view.flag || "";
+      $("browse").value = view.browse || "artist";
+      $("sort").value = view.sort || config.sort || "path";
+      desc = !!(view.desc ?? config.desc); grid=!!view.grid;
+      $("grid").hidden = !grid; $("table").hidden = grid;
+      $("view").textContent = grid ? "Table" : "Albums";
       $("direction").textContent = desc ? "↓" : "↑";
       await load();
     });

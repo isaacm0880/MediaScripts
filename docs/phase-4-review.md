@@ -109,3 +109,18 @@ library, for filesystem tests:
 6. Measure representative large-library scanning and browsing, including long
    NAS paths and albums spanning pages. Keep the batch/pagination limitations
    above in mind; these need implementation work, not just manual sign-off.
+
+## Phase 4A follow-up
+
+The library improvements supersede the page limitations described in the
+historical audit above. Whole-library matching selection, full-album selection,
+server-computed common/mixed values, exact category filters, nested folders,
+searchable paginated facets and persistent views are implemented. Selection
+is an explicit path snapshot, never a live query that silently expands before
+a confirmed write. Album identities include release ID, artist, album and date.
+
+Targeted verification covers a 205-file synthetic batch write, full-album
+selection from a single-track search, incremental scans that do not reread or
+rehash unchanged audio, a 12,000-row selection, facet pagination and browser
+selection/review across pages. Filesystem, artwork, lyrics, organisation and
+hosting limitations outside 4A remain as documented.

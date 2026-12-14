@@ -46,7 +46,9 @@ def db():
     CREATE INDEX IF NOT EXISTS tracks_root ON tracks(root);
     CREATE INDEX IF NOT EXISTS tracks_hash ON tracks(hash);
     CREATE INDEX IF NOT EXISTS tracks_album ON tracks(json_extract(tags,'$.album[0]'));
-    CREATE INDEX IF NOT EXISTS tracks_artist ON tracks(json_extract(tags,'$.artist[0]'));""")
+    CREATE INDEX IF NOT EXISTS tracks_artist ON tracks(json_extract(tags,'$.artist[0]'));
+    CREATE INDEX IF NOT EXISTS tracks_genre ON tracks(json_extract(tags,'$.genre[0]'));
+    CREATE INDEX IF NOT EXISTS tracks_year ON tracks(substr(json_extract(tags,'$.date[0]'),1,4));""")
     return c
 
 
@@ -192,38 +194,78 @@ def scan(root, report=lambda p: None):
     return dict(message=f"Indexed {count} changed files. " + "\n".join(errors))
 
 
-def listing(d):
-    sort = d.get("sort", "path")
-    columns = {
-        "path": "path",
-        "size": "size",
-        "duration": "duration",
-        "artist": "json_extract(tags,'$.artist[0]')",
-        "album": "json_extract(tags,'$.album[0]')",
-        "genre": "json_extract(tags,'$.genre[0]')",
-        "date": "json_extract(tags,'$.date[0]')",
-    }
-    if sort not in columns:
-        raise ValueError("Invalid sort")
-    query = "%" + d.get("search", "") + "%"
-    with db() as c:
-        where = "(path LIKE ? OR tags LIKE ?)"
-        args = [query, query]
-        flag = d.get("flag")
-        if flag == "art":
-            where += " AND art=0"
-        if flag == "tags":
-            where += " AND (json_extract(tags,'$.title') IS NULL OR json_extract(tags,'$.artist') IS NULL OR json_extract(tags,'$.album') IS NULL)"
-        if flag == "duplicates":
-            where += (
-                " AND hash IN (SELECT hash FROM tracks GROUP BY hash HAVING count(*)>1)"
+# Album identities retain release IDs and dates so editions are not merged.
+ALBUM_KEY = """json_array(coalesce(json_extract(tags,'$.musicbrainz_albumid[0]'),''),
+coalesce(json_extract(tags,'$.albumartist'),json_extract(tags,'$.artist'),'[]'),
+coalesce(json_extract(tags,'$.album'),'[]'),coalesce(json_extract(tags,'$.date[0]'),''))"""
+SORTS = {
+    "path": "path",
+    "size": "size",
+    "duration": "duration",
+    **{
+        k: "json_extract(tags,'$." + k + "[0]')"
+        for k in ("title", "artist", "album", "genre", "date")
+    },
+}
+
+
+def like_literal(value):
+    return str(value).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def library_query(d):
+    clauses, args = ["1=1"], []
+    if d.get("search"):
+        query = "%" + like_literal(d["search"]) + "%"
+        clauses.append("(path LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\')")
+        args.extend([query, query])
+    filters = d.get("filters") or {}
+    for key, value in filters.items():
+        if key in ("artist", "album", "genre"):
+            clauses.append(
+                "EXISTS(SELECT 1 FROM json_each(tracks.tags,?) WHERE value=?)"
             )
+            args.extend(["$." + key, value])
+        elif key == "year":
+            clauses.append("substr(json_extract(tags,'$.date[0]'),1,4)=?")
+            args.append(str(value))
+        elif key == "folder":
+            clauses.append("path LIKE ? ESCAPE '\\'")
+            args.append(like_literal(str(value).rstrip("/")) + "/%")
+        else:
+            raise ValueError("Invalid library filter")
+    if d.get("album") is not None:
+        clauses.append(ALBUM_KEY + "=?")
+        args.append(d["album"])
+    flag = d.get("flag")
+    if flag == "art":
+        clauses.append("art=0")
+    elif flag == "tags":
+        clauses.append(
+            "(json_extract(tags,'$.title[0]') IS NULL OR json_extract(tags,'$.title[0]')='' OR json_extract(tags,'$.artist[0]') IS NULL OR json_extract(tags,'$.album[0]') IS NULL)"
+        )
+    elif flag == "duplicates":
+        clauses.append(
+            "hash IN (SELECT hash FROM tracks WHERE hash<>'' GROUP BY hash HAVING count(*)>1)"
+        )
+    return " AND ".join(clauses), args
+
+
+def order_by(d):
+    key = d.get("sort", "path")
+    if key not in SORTS:
+        raise ValueError("Invalid sort")
+    return SORTS[key] + (" DESC" if d.get("desc") else " ASC") + ",path ASC"
+
+
+def listing(d):
+    where, args = library_query(d)
+    with db() as c:
         rows = c.execute(
             "SELECT * FROM tracks WHERE "
             + where
             + " ORDER BY "
-            + columns[sort]
-            + (" DESC" if d.get("desc") else "")
+            + order_by(d)
             + " LIMIT 200 OFFSET ?",
             (*args, max(0, int(d.get("offset", 0)))),
         ).fetchall()
@@ -240,6 +282,138 @@ def listing(d):
         stats=stats,
         total=total,
         fields=FIELDS,
+    )
+
+
+def albums(d):
+    where, args = library_query(d)
+    # Match albums with the active filter, then count every track in each album.
+    sql = (
+        "WITH matched AS (SELECT DISTINCT "
+        + ALBUM_KEY
+        + " AS identity FROM tracks WHERE "
+        + where
+        + ") "
+    )
+    sql += (
+        "SELECT "
+        + ALBUM_KEY
+        + " AS identity,min(path) AS path,count(*) AS count,min(tags) AS tags,sum(size) AS size,sum(duration) AS duration FROM tracks WHERE "
+        + ALBUM_KEY
+        + " IN (SELECT identity FROM matched) GROUP BY identity"
+    )
+    with db() as c:
+        total = c.execute("SELECT count(*) FROM (" + sql + ")", args).fetchone()[0]
+        rows = c.execute(
+            sql + " ORDER BY " + order_by(d) + ",identity LIMIT 60 OFFSET ?",
+            (*args, max(0, int(d.get("offset", 0)))),
+        ).fetchall()
+    return dict(rows=[dict(r, tags=json.loads(r["tags"])) for r in rows], total=total)
+
+
+def indexed_rows(paths):
+    # JSON avoids SQLite's host parameter limit for large explicit selections.
+    unique = list(dict.fromkeys(paths))
+    with db() as c:
+        rows = c.execute(
+            "SELECT tracks.* FROM json_each(?) AS selected JOIN tracks ON tracks.path=selected.value ORDER BY CAST(selected.key AS INTEGER)",
+            (json.dumps(unique),),
+        ).fetchall()
+    if len(rows) != len(unique):
+        raise ValueError(
+            "Some selected files are no longer indexed. Rescan and select again."
+        )
+    return [dict(r, tags=json.loads(r["tags"])) for r in rows]
+
+
+def selection(d):
+    if "paths" in d:
+        records = indexed_rows(d["paths"])
+    else:
+        where, args = library_query(d.get("query", d))
+        with db() as c:
+            records = [
+                dict(r, tags=json.loads(r["tags"]))
+                for r in c.execute(
+                    "SELECT * FROM tracks WHERE "
+                    + where
+                    + " ORDER BY "
+                    + order_by(d.get("query", d)),
+                    args,
+                )
+            ]
+    common, mixed, keys = {}, [], set(FIELDS)
+    for r in records:
+        keys.update(r["tags"])
+    for key in sorted(keys):
+        first = records[0]["tags"].get(key, []) if records else []
+        if all(r["tags"].get(key, []) == first for r in records):
+            common[key] = first
+        else:
+            mixed.append(key)
+    return dict(
+        paths=[r["path"] for r in records],
+        tags=common,
+        mixed=mixed,
+        fields=sorted(keys),
+        first=records[0] if records else None,
+    )
+
+
+def facets(d):
+    field = d["field"]
+    offset = max(0, int(d.get("offset", 0)))
+    query = d.get("query") or {}
+    # The current category must remain navigable when its filter is selected.
+    query = dict(
+        query,
+        filters={
+            k: v
+            for k, v in query.get("filters", {}).items()
+            if k != field and not (field == "path" and k == "folder")
+        },
+    )
+    where, args = library_query(query)
+    with db() as c:
+        if field == "path":
+            parent = d.get("parent", "").rstrip("/")
+            folders = set()
+            for r in c.execute("SELECT path,root FROM tracks WHERE " + where, args):
+                if not parent:
+                    folders.add(r["root"])
+                elif r["path"].startswith(parent + "/"):
+                    tail = r["path"][len(parent) + 1 :]
+                    if "/" in tail:
+                        folders.add(parent + "/" + tail.split("/", 1)[0])
+            values = sorted(folders)
+        elif field == "year":
+            values = [
+                r[0]
+                for r in c.execute(
+                    "SELECT DISTINCT substr(json_extract(tags,'$.date[0]'),1,4) AS year FROM tracks WHERE "
+                    + where
+                    + " AND year IS NOT NULL AND year<>'' ORDER BY year",
+                    args,
+                )
+            ]
+        elif field in ("artist", "album", "genre", "date"):
+            values = [
+                r[0]
+                for r in c.execute(
+                    "SELECT DISTINCT value FROM tracks,json_each(tracks.tags,?) WHERE "
+                    + where
+                    + " ORDER BY value",
+                    ["$." + field, *args],
+                )
+            ]
+        else:
+            raise ValueError("Invalid browse category")
+    needle = str(d.get("search", "")).casefold()
+    values = [v for v in values if needle in str(v).casefold()]
+    return dict(
+        values=values[offset : offset + 100],
+        total=len(values),
+        more=offset + 100 < len(values),
     )
 
 
@@ -272,8 +446,11 @@ def plan(d):
             raise ValueError("Filename did not match the expression.")
         changes.update({k: [v] for k, v in match.groupdict().items() if v is not None})
     rows = []
-    for path in d["paths"]:
-        r = track(path)
+    for r in indexed_rows(d["paths"]):
+        path = r["path"]
+        source = Path(path)
+        if not source.is_file() or source.is_symlink() or stamp(source) != r["stamp"]:
+            raise ValueError("File unavailable or externally changed. Rescan first.")
         after = {**r["tags"], **{k: v for k, v in changes.items() if k not in locked}}
         dest = Path(path)
         if d.get("template"):
@@ -526,25 +703,12 @@ def api(d):
         return settings(d.get("values"))
     if a == "list":
         return listing(d)
+    if a == "albums":
+        return albums(d)
+    if a == "selection":
+        return selection(d)
     if a == "facets":
-        field = d["field"]
-        if field not in ("artist", "album", "genre", "date", "path"):
-            raise ValueError("Invalid browse category")
-        with db() as c:
-            if field == "path":
-                values = [
-                    r[0]
-                    for r in c.execute("SELECT DISTINCT root FROM tracks ORDER BY root")
-                ]
-            else:
-                values = [
-                    r[0]
-                    for r in c.execute(
-                        "SELECT DISTINCT value FROM tracks,json_each(tracks.tags,?) ORDER BY value LIMIT 2000",
-                        ("$." + field,),
-                    )
-                ]
-        return dict(values=values)
+        return facets(d)
     if a == "plan":
         return plan(d)
     if a == "undo":
