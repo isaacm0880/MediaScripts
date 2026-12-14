@@ -541,7 +541,7 @@ encode_file() {
   tmp=$(mt_mktemp_file "$outdir") || { mt_err "Cannot create a temporary file in $outdir"; return 1; }
 
   CMD=("$FFMPEG" -hide_banner -nostdin -loglevel warning -stats -y "${PRE[@]}" -i "file:$abs"
-       "${MAPS[@]}" -map_metadata 0 -map_chapters 0 -vf "$vf" -fps_mode passthrough "${OPTS[@]}" -f "$muxer" "file:$tmp")
+       "${MAPS[@]}" -map_metadata 0 -map_chapters 0 -filter:v:0 "$vf" -fps_mode:v:0 passthrough "${OPTS[@]}" -f "$muxer" "file:$tmp")
   mt_info "  Encoding... (progress below; Ctrl+C aborts safely)"
   "${CMD[@]}"; rc=$?
   if ((rc != 0)); then

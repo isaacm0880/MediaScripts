@@ -52,6 +52,16 @@ chk "no bars -> NONE"                 grep -q "Result: NONE" <<<"$out"
 bash "$B/video-remove-borders" "letter box.mp4" >/dev/null 2>&1 </dev/null; chk "no confirmation -> exit 3, no output" test $? -eq 3
 bash "$B/video-remove-borders" --yes --encoder x264 "letter box.mp4" >/dev/null 2>&1
 chk "encoded file is 320x184" test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "letter box-cropped.mp4")" = 320x184
+# A copied picture must never receive the main video's crop filter.
+ff -f lavfi -i color=s=64x64 -frames:v 1 -threads 1 art.jpg
+ff -i "my clip (aac).mp4" -i art.jpg -map 0 -map 1 -t 1 -c copy -disposition:v:1 attached_pic artwork.mp4
+bash "$B/video-remove-borders" --yes --encoder x264 --container mkv --crop 320:160:0:10 artwork.mp4 >/dev/null 2>&1
+chk "crop with cover art" test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 artwork-cropped.mkv)" = 320x160
+for stream in v:1 a:0; do
+  hash_stream() { ffmpeg -v error -i "$1" -map "0:$stream" -c copy -f hash -; }
+  original=$(hash_stream artwork.mp4)
+  chk "preserve $stream during crop" test -n "$original" -a "$original" = "$(hash_stream artwork-cropped.mkv)"
+done
 bash "$B/video-remove-borders" --crop 999:999:0:0 -a "letter box.mp4" >/dev/null 2>&1; chk "bad manual crop rejected" test $? -eq 1
 
 echo "--- image-to-png (skipped if tools missing)"
