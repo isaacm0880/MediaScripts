@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import audio
+import images
 from server import apps, MEDIA, export
 
 
@@ -12,6 +13,9 @@ def emit(value):
 
 
 def process(tool, data, work):
+    if tool in ('image','background'):
+        out = images.render(tool, Path(data['path']), data, work, lambda p: emit(dict(percent=p)))
+        return dict(output=str(out))
     if tool == 'audio':
         return audio.process(Path(data['path']), data, work, lambda p: emit(dict(percent=p)))
     if tool in MEDIA:

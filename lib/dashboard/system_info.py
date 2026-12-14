@@ -13,7 +13,8 @@ def model():
 
 
 def ai_python():
-    return os.getenv('MEDIA_AI_PYTHON') or sys.executable
+    local = Path.home()/'.local/share/media-tools/ai/bin/python'
+    return os.getenv('MEDIA_AI_PYTHON') or (str(local) if local.is_file() else sys.executable)
 
 
 def inspect():

@@ -34,3 +34,29 @@ class Utilities(unittest.TestCase):
             return sp.check_output(['ffmpeg','-v','error','-i',str(path),'-map',f'0:a:{track}',
                                     '-c','copy','-f','hash','-'])
         self.assertEqual(digest(src,1),digest(out,0))
+
+    def image(self):
+        src = self.root/'sample.png'
+        sp.run(['magick','-size','800x400','plasma:fractal',str(src)],check=True)
+        return src
+
+    def test_resize(self):
+        import images
+        src = self.image()
+        data = dict(format='jpg', width=400, height=400, lock=True, quality=95, limit=12)
+        preview = images.preview('image',src,data)
+        self.assertEqual(preview['dimensions'],'400x200')
+        self.assertLessEqual(preview['size'],12288)
+        data.update(lock=False,limit=0)
+        self.assertEqual(images.preview('image',src,data)['dimensions'],'400x400')
+
+    def test_background(self):
+        import images
+        import system_info
+        from unittest.mock import patch
+        src = self.image()
+        with patch.object(system_info,'model',return_value=None), self.assertRaises(ValueError):
+            images.render('background',src,{},self.root)
+        if system_info.model() and not sp.call([system_info.ai_python(),'-c','import onnxruntime, PIL'],stderr=sp.DEVNULL):
+            out = images.render('background',src,{},self.root)
+            self.assertIn(b'a',sp.check_output(['magick','identify','-format','%[channels]',out]))

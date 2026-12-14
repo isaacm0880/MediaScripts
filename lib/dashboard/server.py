@@ -20,10 +20,11 @@ sys.path.insert(0, str(HERE))
 from jobs import Jobs
 import system_info
 import audio
+import images
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
-MEDIA = ('audio', 'png', 'trim', 'cover', 'square')
+MEDIA = ('image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
 TOOLS = (*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
@@ -288,6 +289,11 @@ class Dashboard(BaseHTTPRequestHandler):
                         result = desktop(self.tool, data)
                     elif data['action'] in ('pick','match'):
                         result = apps[self.tool].handle(data)
+                    elif self.tool in ('image','background') and data['action']=='preview':
+                        path = Path(data['path']).expanduser().resolve(strict=True)
+                        if not path.is_file():
+                            raise ValueError('Select an image.')
+                        result = images.preview(self.tool, path, data)
                     elif self.tool == 'audio' and data['action'] in ('tracks','preview'):
                         path = Path(data['path']).expanduser().resolve(strict=True)
                         result = audio.tracks(path) if data['action']=='tracks' else audio.process(path, data)

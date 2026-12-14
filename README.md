@@ -387,3 +387,28 @@ container by codec with Matroska audio as fallback. Transcoding supports
 mono/stereo and sample rate selection, plus bitrate for lossy formats.
 Preserving tags depends on muxer support. Use Queue presets for batches.
 Utility controls persist beside the folder settings in `utility-settings.json`.
+
+### Images and optional background removal
+
+**Image converter** uses ImageMagick to read the first frame and write JPEG,
+WebP, PNG, AVIF, TIFF, BMP or GIF where installed codecs allow. Set one
+dimension to scale proportionally, two to fit a box, or unlock to stretch.
+JPEG flattens transparency onto white. For JPEG, WebP and AVIF, a KiB limit
+searches quality up to the selected ceiling. Impossible targets fail without
+publishing a file. Preview renders a temporary export and shows its dimensions,
+size and a before/after comparison at up to 900 pixels.
+
+**Remove background** runs U²-Net locally on CPU and combines the predicted
+mask with existing transparency. No model is downloaded. Supply trusted
+`u2net.onnx` in `~/.u2net/` or `~/.u2net/models/u2net/`, or point
+`U2NET_HOME` at the model directory. The optional interpreter needs NumPy,
+Pillow and ONNX Runtime. For example, with uv in Fish:
+
+```fish
+uv venv ~/.local/share/media-tools/ai
+uv pip install --python ~/.local/share/media-tools/ai/bin/python numpy pillow onnxruntime
+```
+
+Set `MEDIA_AI_PYTHON` to use another interpreter. Check Settings for runtime
+and model detection. Both image tools accept Queue presets for batches.
+Previews run on demand outside the export queue and may take a few seconds.
