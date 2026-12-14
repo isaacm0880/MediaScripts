@@ -358,3 +358,14 @@ Dropped files with hidden paths prompt for a folder in that case.
 Settings persist in `$XDG_CONFIG_HOME/media-tools/web-folders.json`
 (default `~/.config/media-tools/web-folders.json`). If a saved location
 becomes unavailable, choose another folder or update Settings.
+
+### Dashboard queue
+
+Open **Queue** to monitor exports, cancel waiting or active jobs, retry errors
+or clear finished records without deleting files. One dashboard owns the FIFO
+worker at a time. Standalone launchers remain independent. The queue stores
+paths, options and errors in `$XDG_STATE_HOME/media-tools/history.sqlite`
+(default `~/.local/state/media-tools`). Stopped jobs require explicit retry.
+Browser uploads stay in temporary storage for this session. Re-select them
+after restart. Select a permanent writable output directory on a filesystem
+supporting hard links. Publishing a finished file never replaces an existing name.

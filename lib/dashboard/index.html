@@ -19,8 +19,9 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 .row{display:flex;gap:10px;align-items:center}#zone{border:1px dashed #536064;border-radius:12px;padding:32px 12px;text-align:center}
 #zone.over{border-color:#b2f581;background:#202c20}#message{white-space:pre-wrap;color:#cce7bb}fieldset{border:none;padding:0;margin:0;min-width:0}
 @media(max-width:630px){header{gap:8px;padding:0 8px}header a{font-size:15px}header select{flex:1;padding:8px}header small{display:none}select{max-width:48vw}.row{flex-wrap:wrap}}
+#history section{margin-top:12px}progress{accent-color:#b2f581;margin-right:16px}
 </style>
-<header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><a href="#settings" style="font:inherit;letter-spacing:0">Settings</a><small>● Local processing</small></header>
+<header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><a href="#queue" style="font:inherit;letter-spacing:0">Queue</a><a href="#settings" style="font:inherit;letter-spacing:0">Settings</a><small>● Local processing</small></header>
 <main id="home"><h1>Media tools</h1></main>
 <main id="settings" hidden><section>
 <h1>Export folders</h1>
@@ -31,6 +32,9 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <div class="row"><button class="primary" id="saveFolders">Save folders</button><button id="reloadFolders">Reload</button></div>
 </fieldset><p role="status" id="folderStatus"></p>
 </section></main>
+<main hidden id="queue"><section><h1>Queue &amp; history</h1>
+<button id="clear">Clear finished history</button><p id="queueStatus" role="status"></p></section>
+<div id="history"></div></main>
 <div id="video"></div>
 <main id="utility" hidden><section>
 <h1 id="heading"></h1><p id="description"></p>
@@ -76,6 +80,37 @@ for(const [title,color,ids] of groups){
   grid.append(a)
  }
 }
+tools.queue=['Processing queue'];
+$('nav').add(new Option('Queue & history','queue'));
+async function queueAction(action='list',id){
+ try{
+  const r=await request('queue',{action,id});
+  if(action!=='list')return queueAction();
+  $('queueStatus').textContent=r.jobs.length?'':'No exports yet.';
+  const nodes=r.jobs.map(job=>{
+   const box=document.createElement('section');
+   function add(tag,text){
+    const el=document.createElement(tag);el.textContent=text;box.append(el);return el
+   }
+   const active=['queued','running'].includes(job.status);
+   const seconds=job.status==='running'?Date.now()/1000-job.started:job.elapsed;
+   add('strong',tools[job.tool][0]+' · '+job.status);
+   add('p',new Date(job.created*1000).toLocaleString()+' · '+Math.round(seconds)+'s');
+   add('p',job.data.path);
+   add('p','→ '+(job.result?.output||job.folder));
+   if(job.error)add('p',job.error).style.color='#ffaca4';
+   if(active){
+    const bar=add('progress','');bar.max=100;
+    if(job.percent!=null){bar.value=job.percent;add('span',' '+job.percent+'% ')}
+   }
+   if(!job.result)add('button',active?'Cancel':'Retry').onclick=()=>queueAction(active?'cancel':'retry',job.id);
+   return box
+  });
+  $('history').replaceChildren(...nodes)
+ }catch(e){$('queueStatus').textContent=e.message}
+}
+$('clear').onclick=()=>queueAction('clear');
+setInterval(()=>{if(current==='queue')queueAction()},1200);
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
 const folderKeys=['default',...groups[0][2],...groups[1][2]];
@@ -123,7 +158,9 @@ function route(){
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
  for(const child of $('video').children)child.hidden=true;
- if(groups[0][2].includes(id)){
+ $('queue').hidden=id!=='queue';
+ if(id==='queue')queueAction();
+ else if(groups[0][2].includes(id)){
   let frame=$('frame-'+id);
   if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
   frame.hidden=false

@@ -11,6 +11,7 @@ resolve_mode = '--resolve' in sys.argv
 lock = threading.Lock()
 stage = None
 progress = {}
+on_progress = lambda percent: None
 downloads = Path.home() / 'Downloads'
 profiles = {
     'mp4': ('mp4','libx264','aac'),
@@ -153,6 +154,7 @@ def convert(path,meta,d):
                         val=line.strip().split('=')[1]
                         if val.isdigit():
                             progress={'message':'Converting…','percent':min(99,int(int(val)/10000/meta['duration']))}
+                            on_progress(progress['percent'])
             if proc.returncode:
                 log.seek(max(0,log.tell()-1100))
                 raise ValueError(log.read().decode(errors='replace') or 'Encoder failed.')

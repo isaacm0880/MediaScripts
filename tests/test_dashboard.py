@@ -26,7 +26,7 @@ class Dashboard(unittest.TestCase):
                 '-f','lavfi','-i','sine=d=1','-i',str(cls.image),'-map','0','-map','1',
                 '-map','2','-c:v:1','copy','-disposition:v:1','attached_pic',str(cls.clip)],check=True)
         cls.proc = sp.Popen(['bash',str(ROOT/'bin/media-tools-web')],stdout=sp.PIPE,
-                            env=dict(os.environ, XDG_CONFIG_HOME=str(cls.folder/'.config'), BROWSER='true', HOME=str(cls.folder)))
+                            env=dict(os.environ, XDG_STATE_HOME=str(cls.folder), XDG_CONFIG_HOME=str(cls.folder/'.config'), BROWSER='true', HOME=str(cls.folder)))
         cls.addClassCleanup(cls.proc.stdout.close)
         cls.addClassCleanup(cls.proc.wait)
         cls.addClassCleanup(cls.proc.terminate)
@@ -86,7 +86,7 @@ class Dashboard(unittest.TestCase):
         saved=dict(initial,default=str(shared),resolve=str(custom))
         self.api('/settings/api',action='save',folders=saved)
         with sp.Popen(['bash',str(ROOT/'bin/media-tools-web')],stdout=sp.PIPE,
-                      env=dict(os.environ, XDG_CONFIG_HOME=str(self.folder/'.config'),
+                      env=dict(os.environ, XDG_STATE_HOME=str(self.folder), XDG_CONFIG_HOME=str(self.folder/'.config'),
                                BROWSER='true', HOME=str(self.folder))) as second:
             try:
                 url=second.stdout.readline().decode().split()[0]

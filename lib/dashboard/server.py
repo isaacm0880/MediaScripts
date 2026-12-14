@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess as sp
 import sys
 import tempfile
@@ -15,10 +16,13 @@ HERE = Path(__file__).resolve().parent
 LIB = HERE.parent
 sys.path.insert(0, str(LIB / 'frameconvert'))
 sys.path.insert(0, str(LIB))
-from media_settings import cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
+sys.path.insert(0, str(HERE))
+from jobs import Jobs
+from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('png', 'trim', 'cover', 'square')
-TOOLS = (*MEDIA, 'keyboard', 'presence', 'settings')
+VIDEO = ('convert','resolve','crop')
+TOOLS = (*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -171,6 +175,56 @@ def desktop(name, data):
     return {'message':'Presence worker stopped.'}
 
 
+uploads = {}
+manager = None
+
+
+def jobs():
+    global manager
+    with manager_lock:
+        if manager is None:
+            root = Path(os.environ.get('XDG_STATE_HOME') or Path.home()/'.local/state')
+            try:
+                manager = Jobs(root.resolve()/'media-tools')
+            except BlockingIOError:
+                raise ValueError('Another dashboard owns the queue. Use that window or stop it first.')
+        return manager
+
+
+manager_lock = threading.Lock()
+
+
+def enqueue(tool, data):
+    path = Path(data['path']).expanduser().resolve(strict=True)
+    if not path.is_file():
+        raise ValueError('Select a file.')
+    data['path'] = str(path)
+    config = {'resolve':'resolve-convert','crop':'video-remove-borders','png':'image-to-png'}.get(tool)
+    configured = cli_settings(config)['OUT_DIR'] if config else ''
+    folder = destination(tool, path, configured, str(path) in uploads, data.get('choose'))
+    if folder is None:
+        folder = apps['convert'].dialog('--getexistingdirectory', Path.home())
+        if not folder:
+            raise ValueError('Folder selection cancelled.')
+    return jobs().submit(tool, data, Path(check_folder(folder)).resolve())
+
+
+def status(tool, key):
+    try:
+        job = jobs().get(key)
+        result = job.get('result')
+        if job.get('error'):
+            result = dict(error=job['error'])
+        if job['status'] == 'cancelled':
+            result = dict(cancelled=True)
+        label, percent = job['status'].capitalize(), job.get('percent')
+    except ValueError as exc:
+        label, percent, result = 'Expired', None, dict(error=str(exc))
+    if tool == 'crop':
+        return result or dict(stage=label, percent=percent)
+    return dict(message=label, percent=percent, result=result)
+
+
 class Dashboard(BaseHTTPRequestHandler):
     def send_header(self, key, value):
         if key.lower() == 'x-frame-options' and getattr(self,'tool',None):
@@ -183,7 +237,9 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
-        if self.tool in ('convert','resolve','crop'):
+        if self.tool in VIDEO and self.command == 'GET':
+            if endpoint.startswith(('progress/', 'status/')):
+                return apps['convert'].Handler.send(self, status(self.tool, endpoint.split('/')[-1]))
             handler = apps[self.tool].Handler
             self.path = '/' + endpoint
             self.send = handler.send.__get__(self)
@@ -195,11 +251,30 @@ class Dashboard(BaseHTTPRequestHandler):
         try:
             with locks[self.tool]:
                 size = int(self.headers['Content-Length'])
-                if endpoint == 'drop' and self.tool in MEDIA and size > 0 and self.headers.get('Content-Type') == 'application/octet-stream':
-                    result = apps[self.tool].drop(self, size)
+                if endpoint == 'drop' and self.tool in (*VIDEO,*MEDIA) and size > 0 and self.headers.get('Content-Type') == 'application/octet-stream':
+                    app = apps[self.tool]
+                    if self.tool in VIDEO:
+                        result = app.receive(self, size) if self.tool == 'crop' else app.drop(self, size)
+                        attr = 'staged' if self.tool == 'crop' else 'stage'
+                        uploads[result['path']] = getattr(app, attr)
+                        setattr(app, attr, None)
+                    else:
+                        result = app.drop(self, size)
                 elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= 32768:
                     data = json.loads(self.rfile.read(size))
-                    if self.tool not in MEDIA:
+                    if self.tool == 'queue':
+                        result = jobs().action(data)
+                    elif self.tool in VIDEO:
+                        app = apps[self.tool]
+                        if data['action'] == ('export' if self.tool == 'crop' else 'convert'):
+                            result = enqueue(self.tool, data)
+                        elif self.tool == 'crop':
+                            result = app.process(data)
+                        else:
+                            result = app.handle(data)
+                            if data['action'] == 'probe':
+                                result['temporary'] = data['path'] in uploads
+                    elif self.tool not in MEDIA:
                         result = desktop(self.tool, data)
                     elif data['action'] in ('pick','match'):
                         result = apps[self.tool].handle(data)
@@ -222,9 +297,12 @@ if __name__ == '__main__':
         url = 'http://' + host
         for app in apps.values():
             app.host, app.url = host, url
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
         print(url, ' • Ctrl+C to stop MediaScripts', flush=True)
         threading.Timer(.4, webbrowser.open, args=[url]).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
+            if manager:
+                manager.close()
             stop_presence()
