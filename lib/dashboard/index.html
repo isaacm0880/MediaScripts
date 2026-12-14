@@ -267,7 +267,7 @@ function route(){
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
- for(const child of $('video').children){child.hidden=true;if(child.id==='frame-studio'&&id!=='studio')child.contentDocument?.querySelector('audio')?.pause()}
+ for(const child of $('video').children){child.hidden=true;if(child.id==='frame-studio'&&id!=='studio')child.contentWindow.pauseStudio?.()}
  $('queue').hidden=id!=='queue';
  if(id==='queue')queueAction();
  else if(id==='studio'||groups[0][2].includes(id)){

@@ -1,258 +1,939 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Audio Studio</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;padding:24px;max-width:1280px;color:#eef2f3;background:#101315;font:14px system-ui;color-scheme:dark;accent-color:#b2f581}
-h1,h2,p{margin:0}h1{font-size:32px;letter-spacing:-1.5px}h2{font-size:17px;letter-spacing:-.4px}p,label,small{color:#afbec5}p{line-height:1.6;overflow-wrap:anywhere}
-section,details{background:#191e21;border:1px solid #30393e;border-radius:16px;padding:18px;margin:14px 0;min-width:0}
-.row,label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row+.row,.row+p,p+.row,summary+.row{margin-top:12px}
-input,select,button{font:inherit;max-width:100%;min-width:0;border:1px solid #414a4e;border-radius:9px;padding:9px 11px;background:#242b2e;color:inherit}
-button,summary{cursor:pointer;font-weight:600}button:hover,select:hover{border-color:#b2f581}button:disabled{opacity:.45;cursor:default}
-input[type=number]{width:90px}input[type=range]{padding:0;width:110px}input[type=checkbox]{margin:0}
-.grow{flex:1;min-width:100px}.active,.primary{background:#b2f581;color:#16220e;border-color:transparent}
-#clock{font:18px monospace;color:#b2f581}#message{color:#b8dcff;margin:10px 0}
-#scroll{overflow:auto;border-radius:10px;background:#0e1214;margin:14px 0}canvas{display:block;touch-action:none;cursor:crosshair;height:190px}
-.cols{display:grid;grid-template-columns:1.3fr 1fr;gap:16px}.cols>div{min-width:0}summary{font-size:16px}
-.fx{border-top:1px solid #364144;margin-top:15px;padding-top:14px}.params{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-top:12px}
-.params input{width:100%}#list{max-height:260px;overflow:auto}#list .row{padding:6px;background:#222a2e;border-radius:8px}
-#source{border-style:dashed}#source.over{border-color:#b2f581}fieldset{border:0;padding:0;margin:0;min-width:0}
-@media(max-width:860px){body{padding:12px}.cols{display:block}section,details{padding:12px}#path{flex-basis:100%}}
-</style>
-<div class="row"><h1 class="grow">Audio Studio</h1><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button></div>
-<section id="source"><div class="row"><input class="grow" id="path" placeholder="Drop audio or video here, or paste a local path"><button id="pick">Browse…</button><button id="load" class="primary">Open</button><select id="track" hidden aria-label="Audio track"></select></div></section>
-<p id="message" role="status">Open a file to start. Your source stays untouched.</p>
-<audio id="player" preload="metadata"></audio>
-<fieldset id="editor" hidden>
-<section>
-<div class="row"><button id="play" class="primary">▶ Play</button><button id="listen">Play selection</button><label><input type="checkbox" id="loop"> Loop</label><span class="grow"></span><span id="clock"></span><label>Zoom<input type="range" id="zoom" min="1" max="16" value="1"></label></div>
-<div id="scroll"><canvas id="wave" aria-label="Drag to select, click to seek"></canvas></div>
-<div class="row"><label>In · s<input id="a" type="number" step=".001"></label><label>Out · s<input id="b" type="number" step=".001"></label><button id="all">All</button><button id="trim">Trim to selection</button><button id="split">Split at cursor</button><button id="join">Append file…</button></div>
-<div class="row" id="clips"></div>
-<div class="row"><button id="dry" class="active">Original</button><button id="wet">Preview result</button><p id="detail"></p></div>
-</section>
-<div class="cols"><div>
-<section><div class="row"><h2 class="grow">Effect chain</h2><select id="scope"><option>Entire timeline</option><option>Selection only</option></select></div>
-<div class="row"><select id="preset" class="grow"></select><button id="apply">Load chain</button><button id="save">Save as…</button></div>
-<div class="row"><select id="effect" class="grow"></select><button id="add">＋ Add effect</button></div>
-<div id="stack"></div></section>
-</div><div>
-<section><h2>Timeline fades</h2><div class="row"><label>In · s<input type="number" step=".1" min="0" id="fadeIn" value="0"></label><label>Out · s<input type="number" step=".1" min="0" id="fadeOut" value="0"></label></div></section>
-<details open><summary>Silence review</summary>
-<div class="row"><label>Threshold · dB<input id="threshold" type="number" value="-45"></label><label>Minimum · s<input type="number" id="minimum" value=".45" step=".05"></label><label>Padding · s<input type="number" id="padding" value=".08" step=".01"></label></div>
-<div class="row"><button id="detect">Find silence</button><span id="count"></span></div>
-<p>Amber marks suggestions. Only checked cuts in red will be removed.</p><div id="list"></div></details>
-<section><div class="row"><h2 class="grow">Export a new file</h2><select id="format"><option>flac</option><option>wav</option><option>mp3</option><option>aac</option><option>opus</option><option value="video">Replace audio · MKV</option></select></div>
-<p id="videoNote" hidden>Copies video unchanged with one edited soundtrack. Cuts and tempo changes can shift sync.</p>
-<div class="row"><label><input type="checkbox" id="choose">Choose folder once</label><button class="primary" id="export">Queue export</button></div></section>
-</div></div></fieldset>
-<script>
-const $=id=>document.getElementById(id),player=$('player'),canvas=$('wave'),ctx=canvas.getContext('2d');
-let state,back=[],forward=[],original,result,wet=false,A=0,B=0,stopAt=null,busy=false,chains={},drag=null;
-const params={
- Muffler:{cutoff:[650,40,18000],resonance:[.7,.1,10,.1],strength:[100,0,100],gain:[-3,-36,12],reverb:[20,0,90]},
- 'Speed & pitch':{speed:[1,.5,2,.01],pitch:[0,-12,12,.1]},
- Equaliser:{bass:[0,-18,18],mid:[0,-18,18],treble:[0,-18,18]},
- Echo:{delay:[270,10,1500],decay:[36,1,90]},Normalise:{LUFS:[-16,-32,-8]},Denoise:{reduction:[12,1,40]},'High pass':{cutoff:[300,20,5000]}
-};
-function fx(kind,over={}){return {kind,...Object.fromEntries(Object.entries(params[kind]).map(([k,v])=>[k,v[0]])),...over}}
-const muff=(cutoff,gain,reverb)=>fx('Muffler',{cutoff,gain,reverb});
-const presets={'Behind a wall':[muff(450,-5,14)],'Distant room':[muff(1100,-12,58)],Underwater:[muff(290,-3,42)],Telephone:[fx('High pass'),muff(3200,0,0)],Radio:[fx('High pass',{cutoff:180}),muff(4600,1,4),fx('Equaliser',{mid:5})],'Slowed + reverb':[fx('Speed & pitch',{speed:.82,pitch:-3}),muff(15000,-1,50)],'Sped up':[fx('Speed & pitch',{speed:1.2,pitch:3})],'Bass boost':[fx('Equaliser',{bass:8})],Echo:[fx('Echo')]};
-for(const key in params)$('effect').add(new Option(key,key));
-function menu(){ $('preset').replaceChildren();for(const key of Object.keys({...presets,...chains}))$('preset').add(new Option(key,key)) }
-menu();
-const api=(action,data={})=>parent.request('studio',{action,...data});
-function msg(text){$('message').textContent=text}
-async function task(fn){
- if(busy)return;
- busy=true;$('editor').disabled=true;msg('Processing locally…');
- try{msg(await fn()||'Ready.')}catch(e){msg(e.message)}finally{busy=false;$('editor').disabled=false;buttons()}
-}
-parent.request('settings',{action:'chains'}).then(r=>{chains=r;menu()}).catch(e=>msg(e.message));
-function buttons(){$('undo').disabled=!back.length;$('redo').disabled=!forward.length}
-buttons();
-function button(title,fn){let b=document.createElement('button');b.textContent=title;b.onclick=fn;return b}
-function release(r){if(r)api('release',{token:r.token}).catch(()=>{})}
-const duration=()=> (wet?result:original).duration;
-function time(t){return Math.floor(t/60)+':'+(t%60).toFixed(3).padStart(6,'0')}
-function select(a,b){
- A=Math.max(0,Math.min(a,duration()));B=Math.max(A,Math.min(b,duration()));
- $('a').value=A.toFixed(3);$('b').value=B.toFixed(3);draw()
-}
-function switchTo(processed,pos=player.currentTime,resume=!player.paused){
- const old=duration();wet=processed;stopAt=null;
- let data=wet?result:original;
- player.src=data.token;player.currentTime=Math.min(pos,data.duration);
- if(resume)player.play().catch(e=>msg(e.message));
- $('dry').classList.toggle('active',!wet);$('wet').classList.toggle('active',wet);
- $('wet').textContent=result?'Processed':'Preview result';
- $('detail').textContent=time(data.duration)+' · '+(wet?'Processed timeline':'Source timeline');
- if(Math.abs(old-duration())>.01)select(0,duration());else draw()
-}
-function invalidate(){
- if(wet)switchTo(false);
- release(result);result=null;$('wet').textContent='Preview result'
-}
-function snapshot(){return structuredClone(state)}
-function change(fn){
- if(busy)return;
- invalidate();back.push(snapshot());forward=[];fn();paint()
-}
-async function restore(next){
- const refresh=!state||JSON.stringify(next.clips)!==JSON.stringify(state.clips)||next.path!==state.path;
- if(refresh){
-  const data=await api('preview',{path:next.path,track:next.track,clips:next.clips});
-  invalidate();release(original);original=data;state=next;
-  $('editor').hidden=false;switchTo(false,0,false);select(0,data.duration)
- }else invalidate();
- state=next;paint()
-}
-function historyMove(from,to){if(from.length)task(async()=>{const old=snapshot();await restore(from.at(-1));from.pop();to.push(old)})}
-$('undo').onclick=()=>historyMove(back,forward);$('redo').onclick=()=>historyMove(forward,back);
-function edit(clips){
- if(!clips.length)return;
- task(async()=>{const old=snapshot();await restore({...state,clips,suggestions:[],region:null});back.push(old);forward=[]})
-}
-function openFile(path,track=0){
- return task(async()=>{
-  const r=await api('source',{path,track});
-  await restore({path:r.clip.path,track,clips:[r.clip],effects:[],suggestions:[],fadeIn:0,fadeOut:0,region:null});
-  $('path').value=r.clip.path;$('track').hidden=false;$('track').replaceChildren(...r.tracks.map((t,i)=>new Option(t,i)));$('track').value=track;
-  back=[];forward=[];return r.clip.rate+' Hz · '+r.clip.channels+' ch · Drag to select, click to seek.'
- })
-}
-$('load').onclick=()=>openFile($('path').value.trim());
-$('track').onchange=()=>openFile(state.path,+$('track').value);
-$('pick').onclick=async()=>{try{let r=await api('pick');if(r.path)openFile(r.path)}catch(e){msg(e.message)}};
-window.ondragover=e=>{e.preventDefault();$('source').classList.add('over')};
-window.ondrop=async e=>{e.preventDefault();$('source').classList.remove('over');try{const f=e.dataTransfer.files[0];if(f)openFile((await parent.request('studio',null,f)).path)}catch(e){msg(e.message)}};
-$('join').onclick=async()=>{try{const r=await api('pick');if(r.path)edit([...state.clips,(await api('source',{path:r.path,track:0})).clip])}catch(e){msg(e.message)}};
-function slice(a,b){
- let pos=0,out=[];
- for(const c of state.clips){
-  let end=pos+c.end-c.start;
-  if(Math.min(end,b)-Math.max(pos,a)>.0001)out.push({...c,start:c.start+Math.max(0,a-pos),end:c.end-Math.max(0,end-b)});
-  pos=end
- }
- return out
-}
-$('trim').onclick=()=>{if(wet)return msg('Choose Original before trimming.');edit(slice(A,B))};
-$('split').onclick=()=>{if(wet)return msg('Choose Original before splitting.');let t=player.currentTime;edit([...slice(0,t),...slice(t,Infinity)])};
-function draw(){
- if(!original)return;
- const {duration:d,peaks}=wet?result:original,w=$('scroll').clientWidth*+$('zoom').value;
- canvas.width=w;canvas.height=190;
- const x=t=>t/d*w;
- ctx.fillStyle='#233832';ctx.fillRect(x(A),0,x(B-A),190);
- if(!wet)for(const s of state.suggestions){ctx.fillStyle=s.ok?'#963f49':'#604b28';ctx.fillRect(x(s.a),0,x(s.b-s.a),190)}
- ctx.fillStyle='#9aafb7';ctx.font='11px monospace';
- for(let i=0;i<w;i+=110)ctx.fillText(time(i*d/w),i+4,16);
- ctx.fillStyle=wet?'#c4afff':'#89dfc1';
- for(let i=0;i<w;i++){
-  let v=0;for(let j=Math.floor(i*peaks.length/w);j<(i+1)*peaks.length/w;j++)v=Math.max(v,peaks[j]||0);
-  const h=Math.max(1,Math.sqrt(v/32768)*76);ctx.fillRect(i,102-h,1,h*2)
- }
- for(const t of [A,B]){ctx.fillStyle='#b2f581';ctx.fillRect(x(t)-1,0,2,190);ctx.fillRect(x(t)-5,22,10,14)}
- ctx.fillStyle='white';ctx.fillRect(x(player.currentTime),0,2,190);
- $('clock').textContent=time(player.currentTime)
-}
-new ResizeObserver(draw).observe($('scroll'));$('zoom').oninput=draw;
-const pointer=e=>Math.max(0,Math.min(duration(),(e.clientX-canvas.getBoundingClientRect().left)/canvas.width*duration()));
-canvas.onpointerdown=e=>{
- if(busy)return;canvas.setPointerCapture(e.pointerId);let t=pointer(e),near=v=>Math.abs(t-v)*canvas.width/duration()<10;
- drag={anchor:near(A)?B:near(B)?A:t,start:t,handle:near(A)||near(B)};player.currentTime=t;draw()
-};
-canvas.onpointermove=e=>{if(!drag)return;let t=pointer(e);if(t!==drag.start){drag.moved=true;select(Math.min(t,drag.anchor),Math.max(t,drag.anchor))}};
-canvas.onpointerup=()=>{if(drag?.moved)scope();drag=null};
-function scope(){if(!wet&&state.region)change(()=>state.region=[A,B])}
-for(const k of ['a','b'])$(k).onchange=()=>{select(+$('a').value,+$('b').value);scope()};
-$('all').onclick=()=>{select(0,duration());scope()};
-function tick(){
- if(player.paused)return;
- if(stopAt!==null&&player.currentTime>=stopAt){
-  if($('loop').checked)player.currentTime=A;else{player.pause();stopAt=null}
- }
- draw();if(!player.paused)requestAnimationFrame(tick)
-}
-player.onplay=()=>{audition?.pause();$('play').textContent='Ⅱ Pause';tick()};
-player.onpause=()=>{$('play').textContent='▶ Play';draw()};
-player.onended=()=>{if($('loop').checked&&stopAt!==null){player.currentTime=A;player.play()}};
-$('play').onclick=()=>{if(player.paused){stopAt=null;player.play()}else player.pause()};
-$('listen').onclick=()=>{player.currentTime=A;stopAt=B;player.play()};
-function payload(){let {suggestions,...data}=state;return {...data,cuts:suggestions.filter(s=>s.ok).map(s=>[s.a,s.b])}}
-$('dry').onclick=()=>{if(wet)switchTo(false)};
-$('wet').onclick=()=>task(async()=>{
- if(!result)result=await api('preview',payload());
- if(!wet)switchTo(true);return 'Switch between Original and Processed during playback.'
-});
-function paint(){
- buttons();draw();
- $('clips').replaceChildren();
- state.clips.forEach((c,i)=>{
-  const start=state.clips.slice(0,i).reduce((s,x)=>s+x.end-x.start,0);
-  $('clips').append(button((i+1)+' · '+c.path.split('/').pop()+' · '+time(c.end-c.start),()=>{if(wet)switchTo(false);select(start,start+c.end-c.start);player.currentTime=start;scope()}));
-  if(state.clips.length>1)$('clips').append(button('×',()=>edit(state.clips.filter((_,j)=>i!==j))))
- });
- $('scope').selectedIndex=state.region?1:0;
- for(const k of ['fadeIn','fadeOut'])$(k).value=state[k];
- $('stack').replaceChildren();
- const items=state.effects;
- items.forEach((item,i)=>{
-  const box=document.createElement('div');box.className='fx';
-  const row=document.createElement('div');row.className='row';
-  const title=document.createElement('strong');title.className='grow';title.textContent=item.kind;
-  function move(j){change(()=>items.splice(j,0,items.splice(i,1)[0]))}
-  row.append(title,button(item.off?'Enable':'Disable',()=>change(()=>item.off=!item.off)));
-  if(i)row.append(button('↑',()=>move(i-1)));
-  if(i+1<items.length)row.append(button('↓',()=>move(i+1)));
-  row.append(button('Remove',()=>change(()=>items.splice(i,1))));
-  const grid=document.createElement('div');grid.className='params';
-  for(const [key,[v,min,max,step=1]] of Object.entries(params[item.kind])){
-   const label=document.createElement('label'),slider=document.createElement('input'),value=document.createElement('b');
-   Object.assign(slider,{type:'range',min,max,step,value:item[key],disabled:!!item.off});value.textContent=item[key];
-   slider.oninput=()=>value.textContent=slider.value;
-   slider.onchange=()=>change(()=>item[key]=+slider.value);
-   label.append(key,value,slider);grid.append(label)
-  }
-  box.append(row,grid);$('stack').append(box)
- });
- $('count').textContent=payload().cuts.length+' of '+state.suggestions.length+' approved';
- $('list').replaceChildren();
- state.suggestions.forEach((s,i)=>{
-  const row=document.createElement('div');row.className='row';
-  const check=document.createElement('input');check.type='checkbox';check.checked=s.ok;
-  check.onchange=()=>change(()=>s.ok=check.checked);
-  const label=document.createElement('label');label.append(check,'Cut '+time(s.a)+' – '+time(s.b));
-  row.append(label,button('Listen',()=>{if(wet)switchTo(false);select(s.a,s.b);$('listen').click()}),button('Hear cut',()=>task(async()=>{
-   const r=await api('preview',{...payload(),cuts:[[s.a,s.b]],effects:[],region:null,fadeIn:0,fadeOut:0});
-   player.pause();audition?.pause();
-   audition=new Audio(r.token);
-   const sample=audition;
-   sample.currentTime=Math.max(0,s.a-1);
-   sample.ontimeupdate=()=>{if(sample.currentTime>=s.a+1)sample.pause()};
-   sample.onpause=()=>release(r);
-   await sample.play();return 'Auditioning the join. Approval unchanged.'
-  })));
-  $('list').append(row)
- })
-}
-let audition;
-$('scope').onchange=()=>change(()=>state.region=$('scope').selectedIndex?[A,B]:null);
-for(const k of ['fadeIn','fadeOut'])$(k).onchange=()=>change(()=>state[k]=+$(k).value);
-$('apply').onclick=()=>change(()=>state.effects=structuredClone(({...presets,...chains})[$('preset').value]));
-$('add').onclick=()=>change(()=>state.effects.push(fx($('effect').value)));
-$('save').onclick=()=>task(async()=>{
- const name=prompt('Chain name')?.trim();if(!name)return;
- if(name in presets||name in chains)throw Error('Use a new chain name.');
- chains=await parent.request('settings',{action:'chains',settings:{...chains,[name]:state.effects}});
- menu();$('preset').value=name;return 'Saved '+name
-});
-$('detect').onclick=()=>task(async()=>{
- const {ranges}=await api('detect',{token:original.token,threshold:$('threshold').value,minimum:$('minimum').value,padding:$('padding').value});
- invalidate();back.push(snapshot());forward=[];state.suggestions=ranges.map(([a,b])=>({a,b,ok:false}));paint();return ranges.length+' suggestions. No cuts selected.'
-});
-$('format').onchange=()=>$('videoNote').hidden=$('format').value!=='video';
-$('export').onclick=()=>task(async()=>{
- const data=payload();
- if(data.cuts.length&&!confirm('Remove only the '+data.cuts.length+' approved sections in a new export?'))return 'Cancelled.';
- await api('enqueue',{...data,format:$('format').value,choose:$('choose').checked});player.pause();parent.location.hash='queue';return 'Queued.'
-});
-</script></html>
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Audio Studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      padding: 24px;
+      max-width: 1280px;
+      color: #eef2f3;
+      background: #101315;
+      font: 14px system-ui;
+      color-scheme: dark;
+      accent-color: #b2f581;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 32px;
+      letter-spacing: -1.5px;
+    }
+    h2 {
+      font-size: 17px;
+      letter-spacing: -0.4px;
+    }
+    p,
+    label,
+    small {
+      color: #afbec5;
+    }
+    p {
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+    section,
+    details {
+      background: #191e21;
+      border: 1px solid #30393e;
+      border-radius: 16px;
+      padding: 18px;
+      margin: 14px 0;
+      min-width: 0;
+    }
+    .row,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .row + .row,
+    .row + p,
+    p + .row,
+    summary + .row {
+      margin-top: 12px;
+    }
+    input,
+    select,
+    button {
+      font: inherit;
+      max-width: 100%;
+      min-width: 0;
+      border: 1px solid #414a4e;
+      border-radius: 9px;
+      padding: 9px 11px;
+      background: #242b2e;
+      color: inherit;
+    }
+    button,
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover,
+    select:hover {
+      border-color: #b2f581;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    input[type="number"] {
+      width: 90px;
+    }
+    input[type="range"] {
+      padding: 0;
+      width: 110px;
+    }
+    input[type="checkbox"] {
+      margin: 0;
+    }
+    .grow {
+      flex: 1;
+      min-width: 100px;
+    }
+    .active,
+    .primary {
+      background: #b2f581;
+      color: #16220e;
+      border-color: transparent;
+    }
+    #clock {
+      font: 18px monospace;
+      color: #b2f581;
+    }
+    #message {
+      color: #b8dcff;
+      margin: 10px 0;
+    }
+    #line {
+      position: absolute;
+      top: 0;
+      height: 190px;
+      width: 2px;
+      background: white;
+      pointer-events: none;
+    }
+    #scroll {
+      position: relative;
+      overflow: auto;
+      border-radius: 10px;
+      background: #0e1214;
+      margin: 14px 0;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+      height: 190px;
+    }
+    .cols {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 16px;
+    }
+    .cols > div {
+      min-width: 0;
+    }
+    summary {
+      font-size: 16px;
+    }
+    .fx {
+      border-top: 1px solid #364144;
+      margin-top: 15px;
+      padding-top: 14px;
+    }
+    .params {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .params input {
+      width: 100%;
+    }
+    #list {
+      max-height: 260px;
+      overflow: auto;
+    }
+    #list .row {
+      padding: 6px;
+      background: #222a2e;
+      border-radius: 8px;
+    }
+    #source {
+      border-style: dashed;
+    }
+    #source.over {
+      border-color: #b2f581;
+    }
+    fieldset {
+      border: 0;
+      padding: 0;
+      margin: 0;
+      min-width: 0;
+    }
+    @media (max-width: 860px) {
+      body {
+        padding: 12px;
+      }
+      .cols {
+        display: block;
+      }
+      section,
+      details {
+        padding: 12px;
+      }
+      #path {
+        flex-basis: 100%;
+      }
+    }
+  </style>
+  <div class="row">
+    <h1 class="grow">Audio Studio</h1>
+    <button id="undo">↶ Undo</button><button id="redo">↷ Redo</button>
+  </div>
+  <section id="source">
+    <div class="row">
+      <input
+        class="grow"
+        aria-label="Media path"
+        id="path"
+        placeholder="Drop audio or video here, or paste a local path"
+      /><button id="pick">Browse…</button><button id="load" class="primary">Open</button
+      ><select id="track" hidden aria-label="Audio track"></select>
+    </div>
+  </section>
+  <p id="message" role="status">Open a file to start. Your source stays untouched.</p>
+  <audio id="player" preload="metadata"></audio
+  ><audio id="processed" preload="metadata"></audio>
+  <fieldset id="editor" hidden>
+    <section>
+      <div class="row">
+        <button id="play" class="primary">▶ Play</button><button id="listen">Play selection</button
+        ><label><input type="checkbox" id="loop" /> Loop</label><span class="grow"></span
+        ><span id="clock"></span
+        ><label>Zoom<input type="range" id="zoom" min="1" max="16" value="1" /></label>
+      </div>
+      <div id="scroll">
+        <canvas id="wave" aria-label="Drag to select, click to seek"></canvas
+        ><span id="line"></span>
+      </div>
+      <div class="row">
+        <label>In · s<input id="a" type="number" step=".001" /></label
+        ><label>Out · s<input id="b" type="number" step=".001" /></label
+        ><button id="all">All</button><button id="trim">Trim to selection</button
+        ><button id="split">Split at cursor</button><button id="join">Append file…</button>
+      </div>
+      <div class="row" id="clips"></div>
+      <div class="row">
+        <button id="dry" class="active">Original</button><button id="wet">Preview result</button>
+        <p id="detail"></p>
+      </div>
+    </section>
+    <div class="cols">
+      <div>
+        <section>
+          <div class="row">
+            <h2 class="grow">Effect chain</h2>
+            <select id="scope">
+              <option>Entire timeline</option>
+              <option>Selection only</option>
+            </select>
+          </div>
+          <div class="row">
+            <select id="preset" class="grow"></select
+            ><button id="apply">Load chain</button><button id="save">Save as…</button>
+          </div>
+          <div class="row">
+            <select id="effect" class="grow"></select
+            ><button id="add">＋ Add effect</button>
+          </div>
+          <div id="stack"></div>
+        </section>
+      </div>
+      <div>
+        <section>
+          <h2>Timeline fades</h2>
+          <div class="row">
+            <label>In · s<input type="number" step=".1" min="0" id="fadeIn" value="0" /></label
+            ><label>Out · s<input type="number" step=".1" min="0" id="fadeOut" value="0" /></label>
+          </div>
+        </section>
+        <details open>
+          <summary>Silence review</summary>
+          <div class="row">
+            <label>Threshold · dB<input id="threshold" type="number" value="-45" /></label
+            ><label>Minimum · s<input type="number" id="minimum" value=".45" step=".05" /></label
+            ><label>Padding · s<input type="number" id="padding" value=".08" step=".01" /></label>
+          </div>
+          <div class="row"><button id="detect">Find silence</button><span id="count"></span></div>
+          <p>Amber marks suggestions. Only checked cuts in red will be removed.</p>
+          <div id="list"></div>
+        </details>
+        <section>
+          <div class="row">
+            <h2 class="grow">Export a new file</h2>
+            <select id="format">
+              <option>flac</option>
+              <option>wav</option>
+              <option>mp3</option>
+              <option>aac</option>
+              <option>opus</option>
+              <option value="video">Replace audio · MKV</option>
+            </select>
+          </div>
+          <p id="videoNote" hidden>
+            Copies video unchanged with one edited soundtrack. Cuts and tempo changes can shift
+            sync.
+          </p>
+          <div class="row">
+            <label><input type="checkbox" id="choose" />Choose folder once</label
+            ><button class="primary" id="export">Queue export</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </fieldset>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      canvas = $("wave"),
+      ctx = canvas.getContext("2d");
+    let player = $("player"),
+      state,
+      back = [],
+      forward = [],
+      original,
+      result,
+      wet = false,
+      A = 0,
+      B = 0,
+      stopAt = null,
+      busy = false,
+      chains = {},
+      drag = null;
+    const params = {
+      Muffler: {
+        cutoff: [650, 40, 18000],
+        resonance: [0.7, 0.1, 10, 0.1],
+        strength: [100, 0, 100],
+        gain: [-3, -36, 12],
+        reverb: [20, 0, 90],
+      },
+      "Speed & pitch": { speed: [1, 0.5, 2, 0.01], pitch: [0, -12, 12, 0.1] },
+      Equaliser: { bass: [0, -18, 18], mid: [0, -18, 18], treble: [0, -18, 18] },
+      Echo: { delay: [270, 10, 1500], decay: [36, 1, 90] },
+      Normalise: { LUFS: [-16, -32, -8] },
+      Denoise: { reduction: [12, 1, 40] },
+      "High pass": { cutoff: [300, 20, 5000] },
+    };
+    function fx(kind, over = {}) {
+      return {
+        kind,
+        ...Object.fromEntries(Object.entries(params[kind]).map(([k, v]) => [k, v[0]])),
+        ...over,
+      };
+    }
+    const muff = (cutoff, gain, reverb) => fx("Muffler", { cutoff, gain, reverb });
+    const presets = {
+      "Behind a wall": [muff(450, -5, 14)],
+      "Distant room": [muff(1100, -12, 58)],
+      Underwater: [muff(290, -3, 42)],
+      Telephone: [fx("High pass"), muff(3200, 0, 0)],
+      Radio: [fx("High pass", { cutoff: 180 }), muff(4600, 1, 4), fx("Equaliser", { mid: 5 })],
+      "Slowed + reverb": [fx("Speed & pitch", { speed: 0.82, pitch: -3 }), muff(15000, -1, 50)],
+      "Sped up": [fx("Speed & pitch", { speed: 1.2, pitch: 3 })],
+      "Bass boost": [fx("Equaliser", { bass: 8 })],
+      Echo: [fx("Echo")],
+    };
+    for (const key in params) $("effect").add(new Option(key, key));
+    function menu() {
+      $("preset").replaceChildren();
+      for (const key of Object.keys({ ...presets, ...chains }))
+        $("preset").add(new Option(key, key));
+    }
+    menu();
+    const api = (action, data = {}) => parent.request("studio", { action, ...data });
+    function msg(text) {
+      $("message").textContent = text;
+    }
+    async function task(fn) {
+      if (busy) return;
+      busy = true;
+      $("source")
+        .querySelectorAll("input,button,select")
+        .forEach((e) => (e.disabled = true));
+      $("editor").disabled = true;
+      msg("Processing locally…");
+      try {
+        msg((await fn()) || "Ready.");
+      } catch (e) {
+        msg(e.message);
+      } finally {
+        busy = false;
+        $("source")
+          .querySelectorAll("input,button,select")
+          .forEach((e) => (e.disabled = false));
+        $("editor").disabled = false;
+        buttons();
+      }
+    }
+    parent
+      .request("settings", { action: "chains" })
+      .then((r) => {
+        chains = r;
+        menu();
+      })
+      .catch((e) => msg(e.message));
+    function buttons() {
+      $("undo").disabled = !back.length;
+      $("redo").disabled = !forward.length;
+    }
+    buttons();
+    function button(title, fn) {
+      let b = document.createElement("button");
+      b.textContent = title;
+      b.onclick = fn;
+      return b;
+    }
+    function release(r) {
+      if (r) api("release", { token: r.token }).catch(() => {});
+    }
+    const duration = () => (wet ? result : original).duration;
+    function time(t) {
+      t = Math.round(t * 1000) / 1000;
+      return Math.floor(t / 60) + ":" + (t % 60).toFixed(3).padStart(6, "0");
+    }
+    function select(a, b) {
+      A = Math.max(0, Math.min(a, duration()));
+      B = Math.max(A, Math.min(b, duration()));
+      $("a").value = A.toFixed(3);
+      $("b").value = B.toFixed(3);
+      draw();
+    }
+    // Match the playhead across removed intervals and tempo changes.
+    function translate(t, toWet) {
+      const [l, r] = state.region || [0, original.duration];
+      const speed = state.effects.reduce(
+        (v, e) => (e.kind === "Speed & pitch" && !e.off ? v * e.speed : v),
+        1,
+      );
+      const cuts = payload().cuts;
+      const points = [0, l, r, original.duration, ...cuts.flat()].sort((a, b) => a - b);
+      let elapsed = 0;
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i];
+        const factor = cuts.some(([x, y]) => x <= a && y >= b)
+          ? 0
+          : a >= l && b <= r
+          ? 1 / speed
+          : 1;
+        const end = elapsed + (b - a) * factor;
+        if (toWet && t < b) return elapsed + (t - a) * factor;
+        if (!toWet && t < end) return a + (t - elapsed) / factor;
+        elapsed = end;
+      }
+      return toWet ? elapsed : original.duration;
+    }
+    function switchTo(processed, pos, resume = !player.paused) {
+      if (pos === undefined)
+        pos = processed === wet ? player.currentTime : translate(player.currentTime, processed);
+      player.pause();
+      player = processed ? $("processed") : $("player");
+      const old = duration();
+      wet = processed;
+      stopAt = null;
+      let data = wet ? result : original;
+      if (player.getAttribute("src") !== data.token) player.src = data.token;
+      player.currentTime = Math.min(pos, data.duration);
+      if (resume) player.play().catch((e) => msg(e.message));
+      $("dry").classList.toggle("active", !wet);
+      $("wet").classList.toggle("active", wet);
+      $("wet").textContent = result ? "Processed" : "Preview result";
+      $("detail").textContent =
+        time(data.duration) + " · " + (wet ? "Processed timeline" : "Source timeline");
+      if (!wet && state.region) select(...state.region);
+      else if (Math.abs(old - duration()) > 0.01) select(0, duration());
+      else draw();
+      $("scope").disabled = wet;
+    }
+    function invalidate() {
+      if (wet) switchTo(false);
+      release(result);
+      result = null;
+      $("wet").textContent = "Preview result";
+    }
+    function snapshot() {
+      return structuredClone(state);
+    }
+    function change(fn) {
+      if (busy) return;
+      invalidate();
+      back.push(snapshot());
+      forward = [];
+      fn();
+      paint();
+    }
+    async function restore(next) {
+      const refresh =
+        !state ||
+        JSON.stringify(next.clips) !== JSON.stringify(state.clips) ||
+        next.path !== state.path;
+      if (refresh) {
+        const data = await api("preview", {
+          path: next.path,
+          track: next.track,
+          clips: next.clips,
+        });
+        invalidate();
+        release(original);
+        original = data;
+        state = next;
+        $("editor").hidden = false;
+        switchTo(false, 0, false);
+        select(0, data.duration);
+      } else invalidate();
+      state = next;
+      paint();
+    }
+    function historyMove(from, to) {
+      if (from.length)
+        task(async () => {
+          const old = snapshot();
+          await restore(from.at(-1));
+          from.pop();
+          to.push(old);
+        });
+    }
+    $("undo").onclick = () => historyMove(back, forward);
+    $("redo").onclick = () => historyMove(forward, back);
+    function edit(clips) {
+      if (!clips.length) return msg("Select an interval first.");
+      task(async () => {
+        const old = snapshot();
+        await restore({ ...state, clips, suggestions: [], region: null });
+        back.push(old);
+        forward = [];
+      });
+    }
+    function openFile(path, track = 0) {
+      player.pause();
+      return task(async () => {
+        const r = await api("source", { path, track });
+        await restore({
+          path: r.clip.path,
+          track,
+          clips: [r.clip],
+          effects: [],
+          suggestions: [],
+          fadeIn: 0,
+          fadeOut: 0,
+          region: null,
+        });
+        $("path").value = r.clip.path;
+        $("track").hidden = false;
+        $("track").replaceChildren(...r.tracks.map((t, i) => new Option(t, i)));
+        $("track").value = track;
+        back = [];
+        forward = [];
+        return r.clip.rate + " Hz · " + r.clip.channels + " ch · Drag to select, click to seek.";
+      });
+    }
+    $("load").onclick = () => openFile($("path").value.trim());
+    $("track").onchange = () => openFile(state.path, +$("track").value);
+    $("pick").onclick = async () => {
+      try {
+        let r = await api("pick");
+        if (r.path) openFile(r.path);
+      } catch (e) {
+        msg(e.message);
+      }
+    };
+    window.ondragover = (e) => {
+      e.preventDefault();
+      $("source").classList.add("over");
+    };
+    window.ondrop = async (e) => {
+      e.preventDefault();
+      $("source").classList.remove("over");
+      try {
+        const f = e.dataTransfer.files[0];
+        if (f) openFile((await parent.request("studio", null, f)).path);
+      } catch (e) {
+        msg(e.message);
+      }
+    };
+    $("join").onclick = async () => {
+      try {
+        const r = await api("pick");
+        if (r.path) edit([...state.clips, (await api("source", { path: r.path, track: 0 })).clip]);
+      } catch (e) {
+        msg(e.message);
+      }
+    };
+    function slice(a, b) {
+      let pos = 0,
+        out = [];
+      for (const c of state.clips) {
+        let end = pos + c.end - c.start;
+        if (Math.min(end, b) - Math.max(pos, a) > 0.0001)
+          out.push({
+            ...c,
+            start: c.start + Math.max(0, a - pos),
+            end: c.end - Math.max(0, end - b),
+          });
+        pos = end;
+      }
+      return out;
+    }
+    $("trim").onclick = () => {
+      if (wet) return msg("Choose Original before trimming.");
+      edit(slice(A, B));
+    };
+    $("split").onclick = () => {
+      if (wet) return msg("Choose Original before splitting.");
+      let t = player.currentTime;
+      if (t <= 0 || t >= duration()) return msg("Seek inside a clip to split it.");
+      edit([...slice(0, t), ...slice(t, Infinity)]);
+    };
+    function cursor() {
+      const left = (player.currentTime / duration()) * canvas.width;
+      $("line").style.left = left + "px";
+      const view = $("scroll");
+      if (!player.paused && (left > view.scrollLeft + view.clientWidth || left < view.scrollLeft))
+        view.scrollLeft = Math.max(0, left - 30);
+      $("clock").textContent = time(player.currentTime);
+    }
+    function draw() {
+      if (!original) return;
+      const { duration: d, peaks } = wet ? result : original,
+        w = $("scroll").clientWidth * +$("zoom").value;
+      canvas.width = w;
+      canvas.height = 190;
+      const x = (t) => (t / d) * w;
+      ctx.fillStyle = "#233832";
+      ctx.fillRect(x(A), 0, x(B - A), 190);
+      if (!wet)
+        for (const s of state.suggestions) {
+          ctx.fillStyle = s.ok ? "#963f49" : "#604b28";
+          ctx.fillRect(x(s.a), 0, x(s.b - s.a), 190);
+        }
+      ctx.fillStyle = "#9aafb7";
+      ctx.font = "11px monospace";
+      for (let i = 0; i < w; i += 110) ctx.fillText(time((i * d) / w), i + 4, 16);
+      ctx.fillStyle = wet ? "#c4afff" : "#89dfc1";
+      for (let i = 0; i < w; i++) {
+        let v = 0;
+        for (let j = Math.floor((i * peaks.length) / w); j < ((i + 1) * peaks.length) / w; j++)
+          v = Math.max(v, peaks[j] || 0);
+        const h = Math.max(1, Math.sqrt(v / 32768) * 76);
+        ctx.fillRect(i, 102 - h, 1, h * 2);
+      }
+      for (const t of [A, B]) {
+        ctx.fillStyle = "#b2f581";
+        ctx.fillRect(x(t) - 1, 0, 2, 190);
+        ctx.fillRect(x(t) - 5, 22, 10, 14);
+      }
+      cursor();
+    }
+    new ResizeObserver(draw).observe($("scroll"));
+    $("zoom").oninput = draw;
+    const pointer = (e) =>
+      Math.max(
+        0,
+        Math.min(
+          duration(),
+          ((e.clientX - canvas.getBoundingClientRect().left) / canvas.width) * duration(),
+        ),
+      );
+    canvas.onpointerdown = (e) => {
+      if (busy) return;
+      stopAt = null;
+      canvas.setPointerCapture(e.pointerId);
+      let t = pointer(e),
+        near = (v) => (Math.abs(t - v) * canvas.width) / duration() < 10;
+      drag = { anchor: near(A) ? B : near(B) ? A : t, start: t, handle: near(A) || near(B) };
+      player.currentTime = t;
+      draw();
+    };
+    canvas.onpointermove = (e) => {
+      if (!drag) return;
+      let t = pointer(e);
+      if (t !== drag.start) {
+        drag.moved = true;
+        select(Math.min(t, drag.anchor), Math.max(t, drag.anchor));
+      }
+    };
+    canvas.onpointerup = () => {
+      if (drag?.moved) scope();
+      drag = null;
+    };
+    function scope() {
+      if (!wet && state.region) change(() => (state.region = [A, B]));
+    }
+    for (const k of ["a", "b"])
+      $(k).onchange = () => {
+        select(+$("a").value, +$("b").value);
+        scope();
+      };
+    $("all").onclick = () => {
+      select(0, duration());
+      scope();
+    };
+    function tick() {
+      if (player.paused) return;
+      if (stopAt !== null && player.currentTime >= stopAt) {
+        if ($("loop").checked) player.currentTime = A;
+        else {
+          player.pause();
+          stopAt = null;
+        }
+      }
+      cursor();
+      if (!player.paused) frame = requestAnimationFrame(tick);
+    }
+    let frame;
+    for (const audio of document.querySelectorAll("audio")) {
+      audio.onplay = () => {
+        cancelAnimationFrame(frame);
+        audition?.pause();
+        $("play").textContent = "Ⅱ Pause";
+        tick();
+      };
+      audio.onpause = () => {
+        if (player !== audio) return;
+        $("play").textContent = "▶ Play";
+        draw();
+      };
+      audio.onended = () => {
+        if ($("loop").checked && stopAt !== null) {
+          player.currentTime = A;
+          player.play();
+        }
+      };
+    }
+    $("play").onclick = () => {
+      if (player.paused) {
+        stopAt = null;
+        player.play();
+      } else player.pause();
+    };
+    $("listen").onclick = () => {
+      player.currentTime = A;
+      stopAt = B;
+      player.play();
+    };
+    function payload() {
+      let { suggestions, ...data } = state;
+      return { ...data, cuts: suggestions.filter((s) => s.ok).map((s) => [s.a, s.b]) };
+    }
+    $("dry").onclick = () => {
+      if (wet) switchTo(false);
+    };
+    $("wet").onclick = () =>
+      task(async () => {
+        if (!result) result = await api("preview", payload());
+        if (!wet) switchTo(true);
+        return "Switch between Original and Processed during playback.";
+      });
+    function paint() {
+      buttons();
+      if (state.region && !wet) select(...state.region);
+      else draw();
+      $("clips").replaceChildren();
+      state.clips.forEach((c, i) => {
+        const start = state.clips.slice(0, i).reduce((s, x) => s + x.end - x.start, 0);
+        $("clips").append(
+          button(i + 1 + " · " + c.path.split("/").pop() + " · " + time(c.end - c.start), () => {
+            if (wet) switchTo(false);
+            select(start, start + c.end - c.start);
+            player.currentTime = start;
+            scope();
+          }),
+        );
+        if (state.clips.length > 1)
+          $("clips").append(button("×", () => edit(state.clips.filter((_, j) => i !== j))));
+      });
+      $("scope").selectedIndex = state.region ? 1 : 0;
+      for (const k of ["fadeIn", "fadeOut"]) $(k).value = state[k];
+      $("stack").replaceChildren();
+      const items = state.effects;
+      items.forEach((item, i) => {
+        const box = document.createElement("div");
+        box.className = "fx";
+        const row = document.createElement("div");
+        row.className = "row";
+        const title = document.createElement("strong");
+        title.className = "grow";
+        title.textContent = item.kind;
+        function move(j) {
+          change(() => items.splice(j, 0, items.splice(i, 1)[0]));
+        }
+        row.append(
+          title,
+          button(item.off ? "Enable" : "Disable", () => change(() => (item.off = !item.off))),
+        );
+        if (i) row.append(button("↑", () => move(i - 1)));
+        if (i + 1 < items.length) row.append(button("↓", () => move(i + 1)));
+        row.append(button("Remove", () => change(() => items.splice(i, 1))));
+        const grid = document.createElement("div");
+        grid.className = "params";
+        for (const [key, [v, min, max, step = 1]] of Object.entries(params[item.kind])) {
+          const label = document.createElement("label"),
+            slider = document.createElement("input"),
+            value = document.createElement("b");
+          Object.assign(slider, {
+            type: "range",
+            min,
+            max,
+            step,
+            value: item[key],
+            disabled: !!item.off,
+          });
+          value.textContent = item[key];
+          slider.oninput = () => (value.textContent = slider.value);
+          slider.onchange = () => change(() => (item[key] = +slider.value));
+          label.append(
+            key +
+              ({
+                cutoff: " Hz",
+                gain: " dB",
+                delay: " ms",
+                pitch: " st",
+                speed: " ×",
+                strength: " %",
+                reverb: " %",
+                decay: " %",
+                bass: " dB",
+                mid: " dB",
+                treble: " dB",
+                reduction: " dB",
+              }[key] || ""),
+            value,
+            slider,
+          );
+          grid.append(label);
+        }
+        box.append(row, grid);
+        $("stack").append(box);
+      });
+      $("count").textContent =
+        payload().cuts.length + " of " + state.suggestions.length + " approved";
+      $("list").replaceChildren();
+      state.suggestions.forEach((s, i) => {
+        const row = document.createElement("div");
+        row.className = "row";
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = s.ok;
+        check.onchange = () => change(() => (s.ok = check.checked));
+        const label = document.createElement("label");
+        label.append(check, "Cut " + time(s.a) + " – " + time(s.b));
+        row.append(
+          label,
+          button("Listen", () => {
+            if (wet) switchTo(false);
+            select(s.a, s.b);
+            $("listen").click();
+          }),
+          button("Hear cut", () =>
+            task(async () => {
+              const r = await api("preview", {
+                ...payload(),
+                cuts: [[s.a, s.b]],
+                effects: [],
+                region: null,
+                fadeIn: 0,
+                fadeOut: 0,
+              });
+              player.pause();
+              audition?.pause();
+              audition = new Audio(r.token);
+              const sample = audition;
+              sample.currentTime = Math.max(0, s.a - 1);
+              sample.ontimeupdate = () => {
+                if (sample.currentTime >= s.a + 1) sample.pause();
+              };
+              sample.onpause = () => release(r);
+              await sample.play();
+              return "Auditioning the join. Approval unchanged.";
+            }),
+          ),
+        );
+        $("list").append(row);
+      });
+    }
+    let audition;
+    window.addEventListener("pagehide", () => {
+      for (const data of [original, result])
+        if (data)
+          fetch("api", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "release", token: data.token }),
+            keepalive: true,
+          });
+    });
+    window.pauseStudio = () => {
+      player.pause();
+      audition?.pause();
+    };
+    $("scope").onchange = () =>
+      change(() => (state.region = $("scope").selectedIndex ? [A, B] : null));
+    for (const k of ["fadeIn", "fadeOut"])
+      $(k).onchange = () => change(() => (state[k] = +$(k).value));
+    $("apply").onclick = () =>
+      change(() => (state.effects = structuredClone({ ...presets, ...chains }[$("preset").value])));
+    $("add").onclick = () => change(() => state.effects.push(fx($("effect").value)));
+    $("save").onclick = () =>
+      task(async () => {
+        const name = prompt("Chain name")?.trim();
+        if (!name) return;
+        if (name in presets || name in chains) throw Error("Use a new chain name.");
+        chains = await parent.request("settings", {
+          action: "chains",
+          settings: { ...chains, [name]: state.effects },
+        });
+        menu();
+        $("preset").value = name;
+        return "Saved " + name;
+      });
+    $("detect").onclick = () =>
+      task(async () => {
+        const { ranges } = await api("detect", {
+          token: original.token,
+          threshold: $("threshold").value,
+          minimum: $("minimum").value,
+          padding: $("padding").value,
+        });
+        invalidate();
+        back.push(snapshot());
+        forward = [];
+        state.suggestions = ranges.map(([a, b]) => ({ a, b, ok: false }));
+        paint();
+        return ranges.length + " suggestions. No cuts selected.";
+      });
+    $("format").onchange = () => ($("videoNote").hidden = $("format").value !== "video");
+    $("export").onclick = () =>
+      task(async () => {
+        const data = payload();
+        if (
+          data.cuts.length &&
+          !confirm("Remove only the " + data.cuts.length + " approved sections in a new export?")
+        )
+          return "Cancelled.";
+        await api("enqueue", { ...data, format: $("format").value, choose: $("choose").checked });
+        window.pauseStudio();
+        parent.location.hash = "queue";
+        return "Queued.";
+      });
+  </script>
+</html>

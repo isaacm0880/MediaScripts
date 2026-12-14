@@ -424,3 +424,48 @@ Chromium installed and run `python tests/browser_smoke.py`. Set
 `MEDIA_TEST_AI=1` to include U²-Net preview and export in that run.
 Check native KDialog, Dolphin drag and drop, KDE launchers and Resolve import
 on the desktop. Synthetic encode checks cannot assess those interactions.
+
+### Audio Studio
+
+Open **Audio → Audio Studio** in MediaScripts Web. Drop a file, browse
+with KDE or paste a path and press **Open**. For video, choose a soundtrack
+from the track menu. Opening a different source or track resets the session.
+
+- Click to seek, drag a range or its end handles, or enter seconds in **In**
+  and **Out**. Zoom and scroll to refine it. **Play selection** honours Loop.
+- **Trim** keeps the selection. **Split** makes separate clips at the cursor.
+  Click a clip to select it, remove a clip with ×, or **Append file** to join
+  another file's first audio track. The first source sets channel layout and
+  sample rate. Timeline edits reset silence suggestions and effect scope.
+  Undo and redo restore edit history during this session.
+- Load a preset or add effects. Use the arrows to change processing order.
+  Select **Selection only** to restrict the chain. Fades apply at the ends
+  of the complete edit. **Save as** stores a named effect chain alongside
+  folder preferences in `studio-chains.json`. Queue presets retain effects,
+  fades, format and track index but omit source clips, region and cuts.
+- Speed uses a multiplier and pitch uses semitones. Keep pitch at zero for
+  pitch-preserving speed changes. Both require FFmpeg's **rubberband** filter.
+  Check Settings for support. Normalise uses single-pass FFmpeg loudnorm.
+- **Find silence** scans the original timeline. Padding keeps audio on both
+  sides. **Listen** plays the suggested interval. **Hear cut** auditions its
+  join without approving it. Check only cuts you want. Scanning again clears
+  approvals. Export asks for confirmation when cuts are selected.
+- **Preview result** renders the full edit locally. Switch between Original
+  and Processed during playback. Original plays the assembled clips without
+  effects, fades or silence cuts. Editing invalidates the processed preview.
+  Timing alignment is approximate with time stretching and echo tails.
+- Queue a new audio file or choose **Replace audio · MKV**. This copies
+  video streams with one new FLAC soundtrack and compatible subtitles.
+  Check sync after cuts, joins and tempo changes. Metadata is copied where
+  supported and MP3, FLAC and M4A exports request the first attached cover.
+
+Previews and exports share the FFmpeg filter graph. Browser playback streams
+temporary FLAC files with byte ranges and displays a reduced waveform.
+Allow temporary disk space for both versions. Long fade-outs use FFmpeg
+reverse buffering and can require substantial server memory. Lossy codecs
+can differ from the preview. Studio supports mono, stereo, 5.1 and 7.1
+source layouts. The editor uses no online service.
+
+Run `python tests/browser_studio.py` with the same Playwright setup as
+the dashboard checks. Set `MEDIA_TEST_DASHBOARD` to the installed launcher
+to check a specific installation.

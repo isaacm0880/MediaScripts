@@ -177,6 +177,24 @@ def render(data, work, report=None, preview=False):
     ]
     if fmt == "video":
         cmd += ["-map", "0:V", "-c:v", "copy", "-map", "0:s?", "-c:s", "copy"]
+        subtitles = json.loads(
+            sp.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "s",
+                    "-show_streams",
+                    "-of",
+                    "json",
+                    first["path"],
+                ]
+            )
+        )["streams"]
+        for index, stream in enumerate(subtitles):
+            if stream.get("codec_name") == "mov_text":
+                cmd += [f"-c:s:{index}", "srt"]
     if not preview and fmt in ("mp3", "flac", "aac"):
         streams = json.loads(
             sp.check_output(
@@ -206,7 +224,12 @@ def render(data, work, report=None, preview=False):
         cmd += ["-b:a", "192k"]
     name = secrets.token_hex(16) if preview else Path(first["path"]).stem + "-studio"
     target = work / (name + "." + ext)
-    return audio.encode(cmd, target, duration, report)
+    try:
+        return audio.encode(cmd, target, duration, report)
+    except Exception:
+        if preview:
+            target.unlink(missing_ok=True)
+        raise
 
 
 def peaks(path):
@@ -237,7 +260,7 @@ def peaks(path):
 
 
 def media(token):
-    if not re.fullmatch("[a-f0-9]{32}.flac", token):
+    if not re.fullmatch(r"[a-f0-9]{32}\.flac", token):
         raise ValueError("Invalid preview")
     return root / token
 
@@ -286,7 +309,11 @@ def api(d):
         )
     if action == "preview":
         path = Path(render(d, root, preview=True)["output"])
-        return dict(token=path.name, **peaks(path))
+        try:
+            return dict(token=path.name, **peaks(path))
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
     path = media(d["token"])
     if action == "release":
         path.unlink(missing_ok=True)
