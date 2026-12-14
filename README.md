@@ -469,3 +469,76 @@ source layouts. The editor uses no online service.
 Run `python tests/browser_studio.py` with the same Playwright setup as
 the dashboard checks. Set `MEDIA_TEST_DASHBOARD` to the installed launcher
 to check a specific installation.
+
+### Music Manager
+
+Open **Audio → Music Manager**. Install the optional tagging dependency on
+Arch with `sudo pacman -S python-mutagen`. FFmpeg verifies audio packets,
+ImageMagick prepares artwork, and optional `chromaprint` supplies `fpcalc`.
+Basic browsing and editing use local files and require no accounts.
+
+Add multiple folders through **Library settings** or the KDE folder picker.
+Scans run through Queue, recurse without following symlinks and update only
+changed files. The SQLite index lives under
+`$XDG_STATE_HOME/media-tools/music` (default `~/.local/state/media-tools/music`).
+Unavailable folders retain indexed entries. Device changes stop a scan rather
+than treating an unmounted NAS folder as an empty library. Preview renders
+FLAC on disk and streams it through the existing Audio Studio endpoint.
+Search and browse by tags or folder, switch between table and album views,
+and review missing tags, missing covers or matching audio packet hashes.
+Duplicate flags are suggestions for review and never delete media.
+
+Select tracks and change only the fields you intend to write. Checkboxes
+control which fields are staged, locks block changes, and mixed values remain
+unchanged until edited. Use `|` for multiple values, `number/total` for track
+and disc totals, and custom fields for additional text. Lyrics can include LRC
+timestamps. Import/export LRC from the editor. Timestamped lyrics follow the
+player. Space toggles playback and Ctrl+A selects the displayed page.
+
+**Review changes** shows every source, destination and proposed field. Only
+**Confirm write** queues the operation. Untouched frames and atoms are
+preserved. Tagging writes a temporary copy with Mutagen, verifies compressed
+audio packet hashes and creates a complete original-file backup. No audio is
+re-encoded. Restoration history survives restart and refuses to overwrite
+externally changed files. Backups default to the state directory and can use
+another location configured in Library settings. Backups are retained until
+removed manually. Interrupted operations retain their journal and backups.
+The journal is per file, so a failed batch may have completed earlier files.
+Rescan after writes or restoration to refresh the index.
+
+Organisation templates are relative to the indexed library root. The preview
+checks collisions. `{album_artist}/{album} ({year})/{track} - {title}` is an
+example. Regex replacements apply to the generated path. Filename extraction
+uses Python named groups, for example `(?P<artist>.+) - (?P<title>.+)`, on one
+selected filename at a time. Preview and review the extracted fields before
+writing. Presets store reusable templates.
+
+Artwork accepts local drops, replacement, removal or additional pictures.
+Choose picture type, maximum dimensions and JPEG quality. M4A covers have no
+picture-type distinction. Existing pictures remain unless replacement or
+removal is explicitly staged. Folder images are created only at unused names.
+
+**Find metadata** explicitly contacts MusicBrainz. Search relevance is shown
+with each candidate. Release comparisons use selected-file order and release
+track order, so inspect assignments and accept fields individually or review
+an entire release. Preferred countries can be entered one per line in settings.
+Cover Art Archive image downloads and LRCLIB lyric searches are optional.
+Requests identify MediaScripts, are paced and cached for seven days. Search
+text leaves the machine only when requested. Fingerprinting sends a derived
+fingerprint and duration to AcoustID. Set `MEDIA_ACOUSTID_CLIENT` and, when
+required, `MEDIA_ACOUSTID_USER` in the server environment. Credentials stay out
+of browser storage and job history. Provider failures leave manual editing
+available. Artwork resolution defaults to 500 pixels and can be changed in
+settings. `scanMinutes` enables periodic queued scans when set to at least 1.
+
+Music Manager is currently a single-user loopback workspace. Authenticated
+hosting and user isolation remain part of the later hosting phase. Native NAS
+write interruption and recovery, filesystem permissions and playback quality
+need manual testing on the intended mount. No real music library is used by
+automated tests. Run `python tests/browser_music.py` in the Playwright test
+environment for disposable-library browser verification.
+
+Set `retentionDays` to a positive number to identify expired backups. Use
+**Restoration history → Review expired backups** to inspect and explicitly
+confirm removal. The default of zero retains backups indefinitely. Deleting
+backups removes their restoration capability and leaves music files intact.

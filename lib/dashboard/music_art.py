@@ -36,7 +36,7 @@ def pictures(path):
     return [dict(data=p.data, mime=p.mime, type=p.type) for p in pics]
 
 
-def view(path):
+def view(path, thumbnail=False):
     out = []
     for pic in pictures(path):
         with tempfile.NamedTemporaryFile() as f:
@@ -47,6 +47,16 @@ def view(path):
                 capture_output=True,
                 text=True,
             )
+        if thumbnail:
+            with tempfile.NamedTemporaryFile() as f:
+                f.write(pic["data"])
+                f.flush()
+                preview = sp.run(
+                    ["magick", f.name + "[0]", "-thumbnail", "250x250>", "png:-"],
+                    capture_output=True,
+                    check=True,
+                ).stdout
+            pic = dict(pic, data=preview, mime="image/png")
         out.append(
             dict(
                 type=pic["type"],

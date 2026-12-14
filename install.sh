@@ -130,3 +130,5 @@ command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 printf 'Installed MediaScripts: %s\nDolphin menus: %s\nApplication launchers: %s\n' "$prefix" "$service_dir" "$app_dir"
 [[ -d $backup ]] && printf 'Previous files backed up: %s\n' "$backup"
 echo 'Restart Dolphin if the new right-click entries do not appear.'
+
+python3 -c 'import mutagen' 2>/dev/null || echo 'Music Manager tagging requires the optional python-mutagen package.'

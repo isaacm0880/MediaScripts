@@ -104,7 +104,11 @@ def read(p):
     easy = mutagen.File(p, easy=True)
     if raw is None or easy is None:
         raise ValueError("Unsupported audio format")
-    tags = {k: [str(v) for v in vs] for k, vs in (easy.tags or {}).items()}
+    tags = {
+        k: [str(v) for v in vs]
+        for k, vs in (easy.tags or {}).items()
+        if k.lower() not in ("metadata_block_picture", "coverart", "coverartmime")
+    }
     art = bool(
         getattr(raw, "pictures", [])
         or (
@@ -287,7 +291,18 @@ def plan(d):
                 relative = re.sub(d["regex"], d.get("replacement", ""), relative)
             if Path(relative).is_absolute() or ".." in Path(relative).parts:
                 raise ValueError("Invalid relative template")
+            for part in Path(relative).parts:
+                if (
+                    not part
+                    or part.endswith((" ", "."))
+                    or re.fullmatch(
+                        r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", part
+                    )
+                ):
+                    raise ValueError("Invalid portable filename component " + part)
             dest = Path(r["root"]) / (relative + Path(path).suffix)
+            if not dest.resolve().is_relative_to(Path(r["root"]).resolve()):
+                raise ValueError("Destination escapes the selected library root")
         if str(dest) != path and dest.exists():
             raise ValueError("Filename collision " + str(dest))
         rows.append(
@@ -365,6 +380,8 @@ def execute(key):
         backup = Path(settings().get("backup") or home() / "backups") / uuid.uuid4().hex
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, backup)
+        with backup.open("rb") as handle:
+            os.fsync(handle.fileno())
         if filehash(backup) != filehash(p):
             raise ValueError("Backup verification failed")
         tid = uuid.uuid4().hex
@@ -390,6 +407,8 @@ def execute(key):
         )
         os.close(fd)
         tmp = Path(tmp)
+        record["temporary"] = str(tmp)
+        journal()
         try:
             shutil.copy2(p, tmp)
             save_tags(tmp, r["changes"])
@@ -402,13 +421,14 @@ def execute(key):
                     if cover not in ("folder.jpg", "cover.jpg"):
                         raise ValueError("Invalid folder artwork name")
                     target = dest.parent / cover
+                    image = music_art.pictures(tmp)[-1]["data"]
                     if target.exists():
-                        raise ValueError(
-                            "Folder artwork already exists. Preserve it or choose another name."
-                        )
-                    r["sidecar"] = dict(
-                        path=str(target), data=music_art.pictures(tmp)[-1]["data"]
-                    )
+                        if filehash(target) != hashlib.sha256(image).hexdigest():
+                            raise ValueError(
+                                "Folder artwork already exists with different content."
+                            )
+                    else:
+                        r["sidecar"] = dict(path=str(target), data=image)
             if audiohash(tmp) != r["hash"]:
                 raise ValueError("Audio packet integrity check failed")
             if stamp(p) != r["stamp"]:
@@ -499,6 +519,25 @@ def api(d):
         return settings(d.get("values"))
     if a == "list":
         return listing(d)
+    if a == "facets":
+        field = d["field"]
+        if field not in ("artist", "album", "genre", "date", "path"):
+            raise ValueError("Invalid browse category")
+        with db() as c:
+            if field == "path":
+                values = [
+                    r[0]
+                    for r in c.execute("SELECT DISTINCT root FROM tracks ORDER BY root")
+                ]
+            else:
+                values = [
+                    r[0]
+                    for r in c.execute(
+                        "SELECT DISTINCT value FROM tracks,json_each(tracks.tags,?) ORDER BY value LIMIT 2000",
+                        ("$." + field,),
+                    )
+                ]
+        return dict(values=values)
     if a == "plan":
         return plan(d)
     if a == "undo":
@@ -506,7 +545,41 @@ def api(d):
     if a == "covers":
         import music_art
 
-        return dict(images=music_art.view(track(d["path"])["path"]))
+        return dict(
+            images=music_art.view(track(d["path"])["path"], d.get("thumbnail", False))
+        )
+    if a == "retention":
+        days = int(settings().get("retentionDays") or 0)
+        if days <= 0:
+            return dict(rows=[])
+        cutoff = time.time() - days * 86400
+        with db() as c:
+            rows = [
+                dict(id=r["id"], **json.loads(r["record"]))
+                for r in c.execute("SELECT * FROM transactions")
+            ]
+        expired = [
+            r
+            for r in rows
+            if r["status"] in ("completed", "restored")
+            and r["time"] < cutoff
+            and Path(r["backup"]).is_file()
+        ]
+        if d.get("confirm"):
+            allowed = set(d.get("ids", []))
+            for r in expired:
+                if r["id"] in allowed:
+                    Path(r["backup"]).unlink()
+                    r["backupExpired"] = True
+                    with db() as c:
+                        c.execute(
+                            "UPDATE transactions SET record=? WHERE id=?",
+                            (
+                                json.dumps({k: v for k, v in r.items() if k != "id"}),
+                                r["id"],
+                            ),
+                        )
+        return dict(rows=expired)
     if a == "history":
         with db() as c:
             return dict(

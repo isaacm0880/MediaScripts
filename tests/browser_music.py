@@ -89,6 +89,66 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             page.set_viewport_size(dict(width=width, height=900))
             page.wait_for_timeout(200)
             assert not f.locator("body").evaluate("e=>e.scrollWidth>innerWidth"), width
+        page.set_viewport_size(dict(width=1280, height=1000))
+        page.on("dialog", lambda d: d.accept())
+        f.locator("#history").click()
+        f.locator("#dialogBody button", has_text="Restore original").first.click()
+        assert any(r["status"] == "restored" for r in api("history")["rows"])
+
+        def provider_fixture(route):
+            d = route.request.post_data_json
+            if d.get("action") == "search":
+                route.fulfill(
+                    json=dict(
+                        releases=[
+                            dict(
+                                id="11111111-1111-1111-1111-111111111111",
+                                title="Synthetic Album",
+                                score=96,
+                                country="GB",
+                            )
+                        ]
+                    )
+                )
+            elif d.get("action") == "release":
+                route.fulfill(
+                    json={
+                        "id": "11111111-1111-1111-1111-111111111111",
+                        "title": "Synthetic Album",
+                        "artist-credit": [
+                            {"name": "Test Artist", "artist": {"name": "Test Artist"}}
+                        ],
+                        "media": [
+                            {
+                                "position": 1,
+                                "track-count": 2,
+                                "tracks": [
+                                    {
+                                        "position": 1,
+                                        "title": "First",
+                                        "recording": {"id": "r1", "title": "First"},
+                                    },
+                                    {
+                                        "position": 2,
+                                        "title": "Second",
+                                        "recording": {"id": "r2", "title": "Second"},
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                )
+            else:
+                route.continue_()
+
+        page.route("**/music/api", provider_fixture)
+        f.locator("#identify").click()
+        f.get_by_text("Search MusicBrainz", exact=True).click()
+        f.get_by_text("Compare", exact=True).click()
+        f.get_by_text("Accept all unlocked fields", exact=True).click()
+        f.get_by_text("Review accepted release changes", exact=True).click()
+        assert "Synthetic Album" in f.locator("#dialogBody").inner_text()
+        f.locator("#close").click()
         assert not errors, errors
         print("Music library browser checks passed")
     finally:

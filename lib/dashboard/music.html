@@ -341,6 +341,24 @@
       $("dialog").showModal();
     }
     $("close").onclick = () => $("dialog").close();
+    async function scanPath(path) {
+      const { job } = await call("scan", { path });
+      say("Scanning " + path + "…");
+      while (true) {
+        const r = (await parent.request("queue", { action: "list" })).jobs.find(
+          (j) => j.id === job,
+        );
+        if (!r) throw Error("Scan history was cleared");
+        if (r.status === "completed") {
+          say(r.result?.message || "Scan complete");
+          break;
+        }
+        if (["failed", "cancelled", "interrupted"].includes(r.status))
+          throw Error(r.error || r.status);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      await load();
+    }
     async function saveConfig() {
       config = await call("settings", { values: config });
     }
@@ -465,7 +483,7 @@
         for (const tracks of albums.values()) {
           const card = $("grid").children[index++];
           if (index > 30) break;
-          call("covers", { path: tracks[0].path })
+          call("covers", { path: tracks[0].path, thumbnail: true })
             .then((r) => {
               if (version !== viewVersion || !r.images.length) return;
               const img = el("img");
@@ -478,13 +496,8 @@
         }
       }
       $("facets").replaceChildren();
-      for (const value of new Set(
-        rows.map((r) =>
-          $("browse").value === "path"
-            ? r.path.split("/").slice(0, -1).join("/")
-            : (r.tags[$("browse").value] || ["Unknown"]).join(" | "),
-        ),
-      ))
+      for (const value of (await call("facets", { field: $("browse").value }))
+        .values) {
         $("facets").append(
           button(value, async () => {
             $("search").value = value;
@@ -492,6 +505,7 @@
             await load();
           }),
         );
+      }
       editor();
     }
     function editor() {
@@ -557,8 +571,7 @@
         $("libraries").append(
           p,
           button("Scan", async () => {
-            await call("scan", { path });
-            say("Scan queued. Open Queue to follow progress.");
+            await scanPath(path);
           }),
           button("Browse", async () => {
             $("search").value = path;
@@ -604,7 +617,8 @@
       });
     $("confirm").onclick = () =>
       work(async () => {
-        await call("write", { id: plan.id, confirm: true });
+        for (const id of plan.ids || [plan.id])
+          await call("write", { id, confirm: true });
         $("dialog").close();
         say(
           "Write queued. Originals will be backed up. Check Queue for results, then rescan.",
@@ -631,6 +645,34 @@
             }),
           );
         }
+        body.append(
+          button("Review expired backups", async () => {
+            const r = await call("retention");
+            const node = el("div");
+            node.append(
+              el(
+                "pre",
+                r.rows.map((x) => x.backup).join("\n") || "No expired backups",
+              ),
+              button("Delete these expired backups", async () => {
+                if (
+                  r.rows.length &&
+                  confirm(
+                    "Permanently delete these backups and remove their undo capability?",
+                  )
+                ) {
+                  await call("retention", {
+                    confirm: true,
+                    ids: r.rows.map((x) => x.id),
+                  });
+                  $("dialog").close();
+                  say("Expired backups removed. Media unchanged.");
+                }
+              }),
+            );
+            modal("Backup retention review", node);
+          }),
+        );
         modal("Persistent restoration history", body);
       });
     $("settings").onclick = () => {
@@ -642,6 +684,7 @@
         "countries",
         "resolution",
         "scanMinutes",
+        "retentionDays",
       ]) {
         const label = el("label", key),
           input = el("textarea");
@@ -649,7 +692,12 @@
           ? config[key].join("\n")
           : config[key] || "";
         input.onchange = () =>
-          (config[key] = ["backup", "resolution", "scanMinutes"].includes(key)
+          (config[key] = [
+            "backup",
+            "resolution",
+            "scanMinutes",
+            "retentionDays",
+          ].includes(key)
             ? input.value
             : input.value.split("\n").filter(Boolean));
         label.append(input);
@@ -843,7 +891,8 @@
                       total: m["track-count"],
                     })),
                   );
-                  const panel = el("div");
+                  const panel = el("div"),
+                    accepted = [];
                   panel.append(
                     el("h2", release.title),
                     el(
@@ -885,7 +934,17 @@
                       });
                     const changes = {},
                       table = el("table");
+                    accepted.push({ path, changes });
                     panel.append(el("h2", path));
+                    const heading = el("tr");
+                    for (const text of [
+                      "Accept",
+                      "Field",
+                      "Existing",
+                      "Suggested",
+                    ])
+                      heading.append(el("th", text));
+                    table.append(heading);
                     for (const [key, value] of Object.entries(proposed)) {
                       const tr = el("tr"),
                         check = el("input"),
@@ -934,6 +993,44 @@
                       ),
                     );
                   }
+                  panel.prepend(
+                    button("Accept all unlocked fields", async () => {
+                      for (const check of panel.querySelectorAll(
+                        "input[type=checkbox]:not(:disabled)",
+                      )) {
+                        check.checked = true;
+                        check.dispatchEvent(new Event("change"));
+                      }
+                    }),
+                  );
+                  panel.append(
+                    button("Review accepted release changes", async () => {
+                      const plans = [];
+                      for (const item of accepted)
+                        if (Object.keys(item.changes).length)
+                          plans.push(
+                            await call("plan", {
+                              paths: [item.path],
+                              changes: item.changes,
+                            }),
+                          );
+                      if (!plans.length)
+                        throw Error("Accept at least one field first");
+                      plan = { ids: plans.map((p) => p.id) };
+                      modal(
+                        "Review release changes",
+                        el(
+                          "pre",
+                          JSON.stringify(
+                            plans.flatMap((p) => p.rows),
+                            null,
+                            2,
+                          ),
+                        ),
+                      );
+                      $("confirm").hidden = false;
+                    }),
+                  );
                   results.replaceChildren(panel);
                 }),
                 button("Available artwork", async () => {
@@ -990,16 +1087,31 @@
             }
           }),
           button("Fingerprint selected track", async () => {
-            results.replaceChildren(
-              el(
-                "pre",
-                JSON.stringify(
-                  await call("fingerprint", { path: paths[0] }),
-                  null,
-                  2,
-                ),
-              ),
-            );
+            const r = await call("fingerprint", { path: paths[0] });
+            results.replaceChildren();
+            if (r.status !== "ok")
+              throw Error(
+                "AcoustID returned " + JSON.stringify(r.error || r.status),
+              );
+            if (!r.results?.length)
+              results.append(el("p", "No fingerprint candidates found."));
+            for (const match of r.results || [])
+              for (const recording of match.recordings || []) {
+                results.append(
+                  el("h2", recording.title || recording.id),
+                  el(
+                    "p",
+                    "Fingerprint similarity " +
+                      Math.round(match.score * 100) +
+                      "% · This is similarity, not a verified tag assignment.",
+                  ),
+                  button("Find this recording in MusicBrainz", async () => {
+                    kind.value = "recording";
+                    query.value = "rid:" + recording.id;
+                    body.querySelectorAll("button")[0].click();
+                  }),
+                );
+              }
           }),
           button("Find lyrics", async () => {
             const r = await call("lyrics", { query: query.value });
@@ -1156,7 +1268,7 @@
       });
     window.acceptFile = (path) =>
       work(async () => {
-        await call("scan", { path: path.split("/").slice(0, -1).join("/") });
+        await scanPath(path.split("/").slice(0, -1).join("/"));
         $("search").value = path;
         await load();
       });

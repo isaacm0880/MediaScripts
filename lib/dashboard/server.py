@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -345,8 +346,8 @@ def scan_libraries():
     try:
         cfg=music.settings()
         interval=float(cfg.get('scanMinutes') or 0)
-        if interval>=1 and __import__("time").time()-last_library_scan>=interval*60:
-            last_library_scan=__import__("time").time()
+        if interval>=1 and time.time()-last_library_scan>=interval*60:
+            last_library_scan=time.time()
             for path in cfg.get('roots',[]):
                 active=jobs().all()
                 if not any(j['tool']=='music' and j['data'].get('path')==path and j['status'] in ('queued','running') for j in active):

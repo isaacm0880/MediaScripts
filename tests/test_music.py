@@ -176,3 +176,23 @@ class Music(unittest.TestCase):
         row = music.api(dict(action="history"))["rows"][0]
         music.undo(row["id"])
         self.assertEqual(music.filehash(p), original)
+
+    def test_recovery_after_replacement(self):
+        p = self.make("flac")
+        original = music.filehash(p)
+        music.scan(self.root)
+        plan = music.plan(dict(paths=[str(p)], changes={"title": ["New"]}))
+        music.execute(plan["id"])
+        r = music.api(dict(action="history"))["rows"][0]
+        # Simulate interruption after filesystem replacement but before final journal status.
+        import json
+
+        data = {k: v for k, v in r.items() if k != "id"}
+        data["status"] = "prepared"
+        with music.db() as c:
+            c.execute(
+                "UPDATE transactions SET record=? WHERE id=?",
+                (json.dumps(data), r["id"]),
+            )
+        music.undo(r["id"])
+        self.assertEqual(music.filehash(p), original)

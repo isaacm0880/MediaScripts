@@ -12,6 +12,7 @@ ID3_MAP = {
     "musicbrainz_albumartistid": "TXXX:MusicBrainz Album Artist Id",
 }
 MP4_MAP = {
+    "bpm": "tmpo",
     "lyrics": "©lyr",
     "comment": "©cmt",
     "originaldate": "----:com.apple.iTunes:ORIGINALDATE",
@@ -91,7 +92,7 @@ def write(raw, easy, changes):
                     raw.tags[atom] = (
                         [MP4FreeForm(x.encode()) for x in values]
                         if atom.startswith("----")
-                        else values
+                        else ([int(v) for v in values] if atom == "tmpo" else values)
                     )
                 elif atom in raw.tags:
                     del raw.tags[atom]
