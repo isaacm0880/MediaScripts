@@ -270,3 +270,23 @@ FrameConvert defaults to MP4 with H.264 and AAC stereo. Select MOV for
 ProRes 422 with PCM audio or MKV for H.264 with FLAC. Those two presets
 can preserve surround channels. Subtitles and attachments are omitted.
 VA-API presets require a compatible GPU and driver.
+
+### Resolve Converter Web
+
+Start **Resolve Converter Web** from KDE's Media Tools menu or run
+`bin/resolve-convert-web`. The existing `resolve-convert` terminal tool and
+Dolphin action remain available. This browser version processes one video
+at a time and shares the local server and file picker with FrameConvert.
+
+- For missing sound, start with MOV, Keep original video and PCM 16-bit
+  at 48 kHz. Select Stereo to downmix surround audio.
+- For editing, choose DNxHR or ProRes and keep the source timing or
+  choose a constant frame rate. These codecs can produce large files.
+- Select Keep original separately for video or audio to copy that stream.
+  The destination container must support the original codec. Try MKV if
+  MOV rejects a copied track. Copying subtitles is optional in MKV.
+- MP4 offers H.264 or HEVC with AAC, copied audio or no audio. Check the
+  codec selections after changing containers. Unsupported choices reset
+  to compatible defaults.
+
+Outputs use a separate ` - Resolve` filename. Video encoding uses the CPU.

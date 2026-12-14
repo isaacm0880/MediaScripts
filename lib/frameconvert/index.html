@@ -23,14 +23,33 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 <section><div id=drop><strong id=name>Drop a video here</strong><p id=details>Use Browse to open large videos directly from disk.</p></div>
 <div class=row><input id=path placeholder="Paste a local file path…" aria-label="Video path"><button id=load>Open</button><button id=browse>Browse…</button></div></section>
 <div class=grid>
-<article><label>Output format<select id=profile>
+<article>
+<div id=resolveVideo hidden>
+<label>Container<select id=container><option value=mov>MOV · QuickTime</option><option value=mkv>MKV · Matroska</option><option value=mp4>MP4</option></select></label>
+<label>Video<select id=video>
+<option value=copy>Keep original · no re-encode</option>
+<option value=dnxhr_lb>DNxHR LB · proxy</option><option value=dnxhr_sq>DNxHR SQ</option><option value=dnxhr_hq>DNxHR HQ</option><option value=dnxhr_hqx>DNxHR HQX · 10-bit</option><option value=dnxhr_444>DNxHR 444 · 10-bit</option>
+<option value=prores>ProRes 422</option><option value=prores_hq>ProRes 422 HQ</option>
+<option value=h264>H.264 · 8-bit</option><option value=hevc>HEVC · 10-bit</option></select></label>
+<label>Frame rate<select id=fps><option value=source>Keep original timing</option>
+<option value="24000/1001">23.976</option><option>24</option><option>25</option><option value="30000/1001">29.97</option><option>30</option><option>50</option><option value="60000/1001">59.94</option><option>60</option></select></label>
+<label><input type=checkbox id=subs> Copy subtitles (MKV only)</label>
+</div>
+<div id=standard><label>Output format<select id=profile>
 <option value=mp4>MP4 · H.264 + AAC</option><option value=hevc>MP4 · HEVC + AAC</option>
 <option value=gpu>MP4 · AMD H.264 + AAC (VA-API)</option><option value=gpu265>MP4 · AMD HEVC + AAC (VA-API)</option>
 <option value=mkv>MKV · H.264 + FLAC</option><option value=mov>MOV · ProRes 422 + PCM</option>
 <option value=webm>WebM · VP9 + Opus</option><option value=avi>AVI · MPEG-4 + MP3</option>
 </select></label><label>Video quality<select id=quality><option value=high>High quality</option><option value=normal selected>Balanced</option><option value=small>Smaller file</option></select></label>
-<p id=hint></p></article>
-<article><label>Audio tracks<select id=track disabled><option>Open a video first</option></select></label>
+</div><p id=hint></p></article>
+<article>
+<div id=resolveAudio hidden>
+<label>Audio<select id=audio>
+<option value=pcm_s16le>PCM · 16-bit</option><option value=pcm_s24le>PCM · 24-bit</option><option value=pcm_s32le>PCM · 32-bit</option>
+<option value=copy>Keep original · no re-encode</option><option value=aac>AAC · 256 kbps</option><option value=flac>FLAC · MKV only</option><option value=none>Remove audio</option>
+</select></label>
+<label>Sample rate<select id=sample><option value=48000>48 kHz</option><option value=source>Keep original</option><option value=44100>44.1 kHz</option><option value=96000>96 kHz</option></select></label>
+</div><label>Audio tracks<select id=track disabled><option>Open a video first</option></select></label>
 <label>Channels<select id=mix><option value=stereo>Stereo</option><option value=keep>Keep source channels</option></select></label>
 <p id=sound></p></article>
 </div>
@@ -38,6 +57,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 </main>
 <p id=msg role=status>By default, converted files are saved beside the original.</p><progress hidden id=bar max=100></progress>
 <script>
+const resolveMode=false;
 const $=id=>document.getElementById(id), msg=t=>$('msg').textContent=t;
 let meta=null,busy=false;
 async function api(action,data={}){
@@ -48,7 +68,32 @@ async function task(fn){
  if(busy)return;busy=true;document.querySelector('main').inert=true;
  try{await fn()}catch(err){msg(err.message)}finally{busy=false;document.querySelector('main').inert=false;$('bar').hidden=true}
 }
+if(resolveMode){
+ document.title='Resolve Converter Web';
+ document.querySelector('header strong').textContent='◩ Resolve Converter';
+ document.querySelector('h1').textContent='Prepare for DaVinci Resolve';
+ $('standard').hidden=true;
+ $('resolveAudio').hidden=$('resolveVideo').hidden=false;
+ $('mix').value='keep';
+ for(const id of ['video','audio','container'])$(id).onchange=settings;
+}
 function settings(){
+ if(resolveMode){
+  const ext=$('container').value,mp4=ext==='mp4',silent=meta&&!meta.tracks.length;
+  for(const opt of $('video').options)opt.disabled=mp4&&!['copy','h264','hevc'].includes(opt.value);
+  for(const opt of $('audio').options)opt.disabled=(mp4&&opt.value.startsWith('pcm'))||(ext!=='mkv'&&opt.value==='flac');
+  if($('video').selectedOptions[0].disabled)$('video').value='h264';
+  if($('audio').selectedOptions[0].disabled)$('audio').value=mp4?'aac':'pcm_s16le';
+  const v=$('video').value,a=$('audio').value;
+  $('fps').disabled=v==='copy';
+  $('subs').disabled=ext!=='mkv';if(ext!=='mkv')$('subs').checked=false;
+  $('audio').disabled=!!silent;
+  $('track').disabled=!meta||silent||a==='none';
+  $('mix').disabled=$('sample').disabled=!!silent||a==='none'||a==='copy';
+  $('hint').textContent=v==='copy'?'Video will be copied without quality loss. If the container rejects it, try MKV or select a codec.':v.startsWith('dnxhr')||v.startsWith('prores')?'Editing codecs produce large files. Check free disk space.':'Video will be re-encoded on the CPU.';
+  $('sound').textContent=silent?'Source has no audio.':a==='none'?'Output will be silent.':a==='copy'?'Selected tracks keep their original codecs and channels.':a==='aac'?'For Resolve on Linux, try MOV with PCM if AAC is silent.':'Choose stereo to mix surround audio down to two channels.';
+  return;
+ }
  let p=$('profile').value,keep=['mov','mkv'].includes(p),silent=meta&&!meta.tracks.length;
  $('quality').disabled=p==='mov';$('mix').disabled=!keep||silent;$('mix').value=keep?'keep':'stereo';
  $('hint').textContent=({mov:'For DaVinci Resolve. ProRes 422 creates large files.',mkv:'Lossless FLAC audio for archiving.',webm:'For web playback. VP9 can take longer.',avi:'Legacy format for older players.',hevc:'Efficient compression for newer devices.'})[p]||(p.startsWith('gpu')?'Uses your GPU through VA-API.':'Wide playback support on phones and PCs.');
@@ -89,7 +134,7 @@ window.ondrop=e=>{
 };
 $('start').onclick=()=>task(async()=>{
  msg($('choose').checked?'Choose a folder in KDE…':'Starting conversion…');
- const {job}=await api('convert',{profile:$('profile').value,quality:$('quality').value,track:$('track').value,stereo:$('mix').value==='stereo',choose:$('choose').checked});
+ const {job}=await api('convert',{container:$('container').value,video:$('video').value,audio:$('audio').value,sample:$('sample').value,fps:$('fps').value,subs:$('subs').checked,profile:$('profile').value,quality:$('quality').value,track:$('track').value,stereo:$('mix').value==='stereo',choose:$('choose').checked});
  let r;
  while(!r){
   await new Promise(resolve=>setTimeout(resolve,650));

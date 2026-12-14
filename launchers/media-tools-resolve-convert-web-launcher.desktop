@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Resolve Converter Web
+Comment=Prepare video and audio for DaVinci Resolve in your browser
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/resolve-convert-web"
+Icon=video-x-generic
+Terminal=true
+Categories=X-MediaTools;

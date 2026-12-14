@@ -3,6 +3,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
 
+import sys
+resolve_mode = '--resolve' in sys.argv
 lock = threading.Lock()
 stage = None
 progress = {}
@@ -68,7 +70,6 @@ def drop(req,n):
 
 def convert(path,meta,d):
     global progress
-    ext,video,audio=profiles[d['profile']]
     folder=path.parent
     if meta['temporary'] or d.get('choose'):
         pick=dialog('--getexistingdirectory', downloads if meta['temporary'] else folder)
@@ -78,47 +79,53 @@ def convert(path,meta,d):
         if stage and folder.is_relative_to(Path(stage.name).resolve()):
             raise ValueError('Choose a permanent folder.')
     cmd=['ffmpeg','-nostdin','-hide_banner','-v','error','-progress','pipe:1']
-    gpu=video.endswith('_vaapi')
-    if gpu:
-        nodes=sorted(Path('/dev/dri').glob('renderD*'))
-        if not nodes:
-            raise ValueError('No VA-API device available. Select a CPU preset.')
-        node=next((p for p in nodes if 'amdgpu' in str((Path('/sys/class/drm')/p.name/'device/driver').resolve())),nodes[0])
-        cmd+=['-vaapi_device',str(node)]
-    cmd+=['-i',str(path),'-map','0:V:0']
-    count=len(meta['tracks'])
-    if count:
-        if d['track']=='all':
-            cmd+=['-map','0:a']
-        else:
-            idx=int(d['track'])
-            if not 0<=idx<count:
-                raise ValueError('Invalid audio track.')
-            cmd+=['-map',f'0:a:{idx}']
-            count=1
-        cmd+=['-c:a',audio,'-ar','48000']
-        if audio in ('aac','libopus','libmp3lame'):
-            cmd+=['-b:a','192k','-ac','2']
-        elif d.get('stereo'):
-            cmd+=['-ac','2']
-    q={'high':17,'normal':21,'small':26}[d['quality']]
-    cmd+=['-c:v',video,'-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'+(',format=nv12,hwupload' if gpu else '')]
-    if gpu:
-        cmd+=['-qp',str(q)]
-    elif video=='prores_ks':
-        cmd+=['-profile:v','2','-pix_fmt','yuv422p10le']
+    if resolve_mode:
+        from resolve_options import build
+        ext,args,count=build(path,meta,d)
+        cmd+=args
     else:
-        cmd+=['-pix_fmt','yuv420p']
-        if video=='mpeg4':
-            cmd+=['-q:v',str({17:2,21:4,26:7}[q])]
+        ext,video,audio=profiles[d['profile']]
+        gpu=video.endswith('_vaapi')
+        if gpu:
+            nodes=sorted(Path('/dev/dri').glob('renderD*'))
+            if not nodes:
+                raise ValueError('No VA-API device available. Select a CPU preset.')
+            node=next((p for p in nodes if 'amdgpu' in str((Path('/sys/class/drm')/p.name/'device/driver').resolve())),nodes[0])
+            cmd+=['-vaapi_device',str(node)]
+        cmd+=['-i',str(path),'-map','0:V:0']
+        count=len(meta['tracks'])
+        if count:
+            if d['track']=='all':
+                cmd+=['-map','0:a']
+            else:
+                idx=int(d['track'])
+                if not 0<=idx<count:
+                    raise ValueError('Invalid audio track.')
+                cmd+=['-map',f'0:a:{idx}']
+                count=1
+            cmd+=['-c:a',audio,'-ar','48000']
+            if audio in ('aac','libopus','libmp3lame'):
+                cmd+=['-b:a','192k','-ac','2']
+            elif d.get('stereo'):
+                cmd+=['-ac','2']
+        q={'high':17,'normal':21,'small':26}[d['quality']]
+        cmd+=['-c:v',video,'-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2'+(',format=nv12,hwupload' if gpu else '')]
+        if gpu:
+            cmd+=['-qp',str(q)]
+        elif video=='prores_ks':
+            cmd+=['-profile:v','2','-pix_fmt','yuv422p10le']
         else:
-            cmd+=['-crf',str(q+10 if ext=='webm' else q)]
-            if ext=='webm':
-                cmd+=['-b:v','0','-row-mt','1','-cpu-used','4']
-    if ext=='mp4':
-        cmd+=['-movflags','+faststart']
-        if video in ('libx265','hevc_vaapi'):
-            cmd+=['-tag:v','hvc1']
+            cmd+=['-pix_fmt','yuv420p']
+            if video=='mpeg4':
+                cmd+=['-q:v',str({17:2,21:4,26:7}[q])]
+            else:
+                cmd+=['-crf',str(q+10 if ext=='webm' else q)]
+                if ext=='webm':
+                    cmd+=['-b:v','0','-row-mt','1','-cpu-used','4']
+        if ext=='mp4':
+            cmd+=['-movflags','+faststart']
+            if video in ('libx265','hevc_vaapi'):
+                cmd+=['-tag:v','hvc1']
     progress={'message':'Converting…'}
     with tempfile.TemporaryDirectory(dir=folder,prefix='.frameconvert-') as work:
         target=Path(work)/('result.'+ext)
@@ -136,7 +143,7 @@ def convert(path,meta,d):
         if len(probe(target)['tracks'])!=count:
             raise ValueError('Audio verification failed.')
         for i in range(10000):
-            output=folder/(path.stem+'-converted'+(f'-{i}' if i else '')+'.'+ext)
+            output=folder/(path.stem+(' - Resolve' if resolve_mode else '-converted')+(f'-{i}' if i else '')+'.'+ext)
             try:
                 fd=os.open(output,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o644)
             except FileExistsError:
@@ -198,7 +205,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(dict(progress, result=results.get(key)))
         if self.headers.get('Host')!=host or self.path not in ('/','/status'):
             return self.send_error(404)
-        self.send(progress if self.path=='/status' else Path(__file__).with_name('index.html').read_bytes())
+        if self.path=='/status':
+            return self.send(progress)
+        page=Path(__file__).with_name('index.html').read_bytes()
+        self.send(page.replace(b'const resolveMode=false', b'const resolveMode=true') if resolve_mode else page)
     def do_POST(self):
         global progress
         if self.headers.get('Host')!=host or self.headers.get('Origin')!=url or self.headers.get('Content-Type')!={'/api':'application/json','/drop':'application/octet-stream'}.get(self.path,'invalid'):
