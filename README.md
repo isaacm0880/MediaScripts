@@ -6,6 +6,7 @@ A collection of Bash tools designed for KDE Plasma 6 on CachyOS/Arch Linux. Use 
 
 | Tool | Purpose | Typical output |
 | --- | --- | --- |
+| `media-tools-web` | Local dashboard with queue, batch presets, audio and image tools | Video, audio or images |
 | `framecut` | Preview and crop videos in a local browser | Cropped video |
 | `frameconvert` | Convert video with selected or all audio tracks | MP4, MOV, MKV, WebM or AVI |
 | `image-to-png` | Convert images (including GIMP XCF) to PNG | `photo.png` |
@@ -17,7 +18,7 @@ A collection of Bash tools designed for KDE Plasma 6 on CachyOS/Arch Linux. Use 
 | `resolve-keyboard-fix` | Toggle KDE appmenu workaround for Resolve shortcuts | KDE module state |
 | `resolve-discord-presence` | Share your current Resolve activity on Discord | Desktop controls and Discord Rich Presence |
 
-The KDE application launcher groups the four graphical shortcuts in a **Media Tools** folder. Dolphin right-click actions remain available on matching files.
+The KDE application launcher groups the graphical shortcuts in a **Media Tools** folder. Dolphin right-click actions remain available on matching files.
 
 ## Installation
 
@@ -47,7 +48,7 @@ The default destination is `~/.local/opt/media-tools`. To choose another directo
 bash install.sh --prefix ~/Custom/Scripts/media-tools
 ```
 
-The installer copies all seven tools and example configuration, updates the absolute paths in KDE desktop entries, and installs:
+The installer copies the tools and example configuration, updates the absolute paths in KDE desktop entries, and installs:
 
 | Component | Destination |
 | --- | --- |
@@ -412,3 +413,14 @@ uv pip install --python ~/.local/share/media-tools/ai/bin/python numpy pillow on
 Set `MEDIA_AI_PYTHON` to use another interpreter. Check Settings for runtime
 and model detection. Both image tools accept Queue presets for batches.
 Previews run on demand outside the export queue and may take a few seconds.
+
+### Verification on pre
+
+Run `python -m unittest discover -s tests` and `bash lib/run-tests.sh` from
+the checkout. Set `MEDIA_TEST_VAAPI=1` for real H.264 and HEVC encode checks.
+The image test also runs inference when the runtime and model are installed.
+For optional browser checks, use a Python environment with Playwright and
+Chromium installed and run `python tests/browser_smoke.py`. Set
+`MEDIA_TEST_AI=1` to include U²-Net preview and export in that run.
+Check native KDialog, Dolphin drag and drop, KDE launchers and Resolve import
+on the desktop. Synthetic encode checks cannot assess those interactions.

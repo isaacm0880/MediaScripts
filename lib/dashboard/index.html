@@ -127,7 +127,7 @@ function sendTo(id,path){
   };
   if(frame.contentDocument?.getElementById('path'))load();else frame.addEventListener('load',load,{once:true})
  }else{
-  Object.assign(state(id),{path,message:'Ready to export.'});location.hash=id;route()
+  resetPreview();Object.assign(state(id),{path,message:'Ready to export.'});location.hash=id;route()
  }
 }
 function jobActions(box,job){
@@ -215,10 +215,10 @@ async function queueAction(action='list',id){
    jobActions(box,job);return box
   });
   $('history').replaceChildren(...nodes)
- }catch(e){$('queueStatus').textContent=e.message}
+ }catch(e){lastList='';$('queueStatus').textContent=e.message}
 }
 $('clear').onclick=()=>queueAction('clear');
-setInterval(()=>{if(current==='queue'&&!$('history').contains(document.activeElement))queueAction()},1200);
+setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus'))queueAction()},1200);
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
 const folderKeys=['default',...groups[0][2],...groups[1][2],...groups[2][2]];
@@ -377,7 +377,9 @@ $('run').onclick=()=>execute(false);$('secondary').onclick=()=>execute(true);
 window.ondragover=e=>{e.preventDefault();$('zone').classList.add('over')};
 window.ondragleave=()=>$('zone').classList.remove('over');
 window.ondrop=e=>{
- if(current==='queue'&&e.target===$('batchFiles'))return;
+ if(current==='queue'&&!$('batch').hidden){
+  e.preventDefault();$('batchFiles').files=e.dataTransfer.files;return
+ }
  e.preventDefault();$('zone').classList.remove('over');if(!exporters().includes(current))return;
  const files=e.dataTransfer.files,uri=e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(x=>x.startsWith('file:'));
  if(files.length!==1){$('message').textContent='Drop one file at a time.';return}

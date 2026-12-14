@@ -47,7 +47,6 @@ def run(*args):
                           stderr=subprocess.STDOUT, text=True, errors='replace')
 
 jobs = {}
-on_progress = lambda percent: None
 
 def export_job(key, data):
     try:
@@ -57,7 +56,7 @@ def export_job(key, data):
     finally:
         lock.release()
 
-def process(data, key=None):
+def process(data, key=None, work_dir=None, on_progress=None):
     if data['action']=='match':
         try:
             source=Path(data['path'])
@@ -109,7 +108,7 @@ def process(data, key=None):
         if not re.fullmatch(r'\d{1,6}(:\d{1,6}){3}',data['crop']):
             raise ValueError('Invalid crop')
         temporary=staged and path.parent==Path(staged.name).resolve()
-        destination=export_folder('crop',path,config['OUT_DIR'],temporary,data.get('choose'))
+        destination=work_dir or export_folder('crop',path,config['OUT_DIR'],temporary,data.get('choose'))
         if destination is None:
             if not shutil.which('kdialog'):
                 raise ValueError('Install kdialog to choose an export folder, or paste the original file path.')
@@ -161,7 +160,8 @@ def process(data, key=None):
                         continue
                     percent=max(percent,min(99,int(100*fraction)))
                     jobs[key]=dict(stage='Encoding',percent=percent)
-                    on_progress(percent)
+                    if on_progress:
+                        on_progress(percent)
                 elif line.strip()=='progress=end':
                     jobs[key]=dict(stage='Verifying output',percent=99)
                 else:

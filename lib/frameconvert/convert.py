@@ -11,7 +11,6 @@ resolve_mode = '--resolve' in sys.argv
 lock = threading.Lock()
 stage = None
 progress = {}
-on_progress = lambda percent: None
 downloads = Path.home() / 'Downloads'
 profiles = {
     'mp4': ('mp4','libx264','aac'),
@@ -73,10 +72,10 @@ def drop(req,n):
     stage=tmp
     return dict(path=str(path))
 
-def convert(path,meta,d):
+def convert(path,meta,d,work_dir=None,on_progress=None):
     global progress
     cfg=cli_settings('resolve-convert') if resolve_mode else {}
-    folder=destination('resolve' if resolve_mode else 'convert',path,cfg.get('OUT_DIR'),
+    folder=work_dir or destination('resolve' if resolve_mode else 'convert',path,cfg.get('OUT_DIR'),
                        meta['temporary'],d.get('choose'))
     if folder is None:
         pick=dialog('--getexistingdirectory', downloads if meta['temporary'] else path.parent)
@@ -154,7 +153,8 @@ def convert(path,meta,d):
                         val=line.strip().split('=')[1]
                         if val.isdigit():
                             progress={'message':'Converting…','percent':min(99,int(int(val)/10000/meta['duration']))}
-                            on_progress(progress['percent'])
+                            if on_progress:
+                                on_progress(progress['percent'])
             if proc.returncode:
                 log.seek(max(0,log.tell()-1100))
                 raise ValueError(log.read().decode(errors='replace') or 'Encoder failed.')
@@ -176,7 +176,7 @@ def convert(path,meta,d):
             return dict(output=str(output),audio=count)
         raise ValueError('No free output name.')
 
-def handle(d):
+def handle(d,work_dir=None,on_progress=None):
     action=d['action']
     if action=='pick':
         return dict(path=dialog('--getopenfilename',Path.home()))
@@ -197,7 +197,7 @@ def handle(d):
     if action=='probe':
         return meta
     if action=='convert':
-        return convert(path,meta,d)
+        return convert(path,meta,d,work_dir,on_progress)
     raise ValueError('Invalid operation.')
 
 results = {}
