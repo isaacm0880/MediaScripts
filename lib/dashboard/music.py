@@ -45,6 +45,10 @@ def db():
     CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,record TEXT);
     CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY,record TEXT);
     CREATE TABLE IF NOT EXISTS enrichments(id TEXT PRIMARY KEY,record TEXT);
+    CREATE TABLE IF NOT EXISTS storage_roots(path TEXT PRIMARY KEY,record TEXT);
+    CREATE TABLE IF NOT EXISTS plan_states(id TEXT PRIMARY KEY,record TEXT);
+    CREATE TABLE IF NOT EXISTS drafts(key TEXT PRIMARY KEY,record BLOB,updated REAL);
+    CREATE TABLE IF NOT EXISTS object_times(kind TEXT,id TEXT,created REAL,PRIMARY KEY(kind,id));
     CREATE INDEX IF NOT EXISTS tracks_root ON tracks(root);
     CREATE INDEX IF NOT EXISTS tracks_hash ON tracks(hash);
     CREATE INDEX IF NOT EXISTS tracks_album ON tracks(json_extract(tags,'$.album[0]'));
@@ -55,6 +59,10 @@ def db():
 
 
 def settings(values=None):
+    import music_state
+
+    if values is not None:
+        music_state.validate(values)
     with db() as c:
         if values is not None:
             for k, v in values.items():
@@ -62,8 +70,11 @@ def settings(values=None):
                     "INSERT OR REPLACE INTO settings VALUES (?,?)", (k, json.dumps(v))
                 )
         return {
-            r["key"]: json.loads(r["value"])
-            for r in c.execute("SELECT * FROM settings")
+            **music_state.DEFAULTS,
+            **{
+                r["key"]: json.loads(r["value"])
+                for r in c.execute("SELECT * FROM settings")
+            },
         }
 
 
@@ -144,6 +155,9 @@ def scan(root, report=lambda p: None):
                 message="Library device changed or mount unavailable. Indexed entries retained. Remove the saved library identity to register a new device."
             )
         c.execute("INSERT OR IGNORE INTO roots VALUES (?,?)", (str(root), device))
+    import music_storage
+
+    root_identity = music_storage.root_guard(root)
     count = 0
     errors = []
     seen = set()
@@ -187,6 +201,7 @@ def scan(root, report=lambda p: None):
                         report(0)
                 except Exception as e:
                     errors.append(str(p) + ": " + str(e))
+        music_storage.verify_guard(root, root_identity)
         if not errors:
             for row in c.execute(
                 "SELECT path FROM tracks WHERE root=?", (str(root),)
@@ -453,19 +468,22 @@ def plan(d):
     art_cache = {}
     sidecar_targets = {}
 
-    if d.get("extract"):
-        if len(d["paths"]) != 1:
-            raise ValueError(
-                "Filename extraction operates on one selected file at a time."
-            )
-        match = re.search(d["extract"], Path(d["paths"][0]).stem)
-        if not match:
-            raise ValueError("Filename did not match the expression.")
-        changes.update({k: [v] for k, v in match.groupdict().items() if v is not None})
+    import music_organise, music_storage, music_state
+
+    organisation = music_organise.options(d)
+    if d.get("draftKey"):
+        music_state.validate_draft(d["draftKey"], d.get("draftRevision"))
+    guards = {}
+    reserved = set()
+    skipped = []
     rows = []
     base_changes = changes
     for r in indexed_rows(d["paths"]):
-        changes = {**base_changes, **per_file.get(r["path"], {})}
+        changes = {
+            **music_organise.extracted(r["path"], organisation),
+            **base_changes,
+            **per_file.get(r["path"], {}),
+        }
         path = r["path"]
         source = Path(path)
         if not source.is_file() or source.is_symlink() or stamp(source) != r["stamp"]:
@@ -474,36 +492,30 @@ def plan(d):
             music_lyrics.validate("\n".join(changes["syncedlyrics"]))
         after = {**r["tags"], **{k: v for k, v in changes.items() if k not in locked}}
         dest = Path(path)
-        if d.get("template"):
-            fields = {
-                k: re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", " ; ".join(v))
-                for k, v in after.items()
-            }
-            fields.update(
-                album_artist=fields.get("albumartist", "Unknown artist"),
-                year=fields.get("date", "")[:4],
-                track=fields.get("tracknumber", "0").split("/")[0],
+        if r["root"] not in guards:
+            guards[r["root"]] = music_storage.root_guard(r["root"])
+        target_root = Path(r["root"])
+        fallbacks = []
+        if organisation.get("template"):
+            dest, target_root, fallbacks, skip = music_organise.target(
+                r, after, organisation, reserved
             )
-            relative = d["template"].format_map(fields)
-            if d.get("regex"):
-                relative = re.sub(d["regex"], d.get("replacement", ""), relative)
-            if Path(relative).is_absolute() or ".." in Path(relative).parts:
-                raise ValueError("Invalid relative template")
-            for part in Path(relative).parts:
-                if (
-                    not part
-                    or re.search(r'[<>:"\\|?*\x00-\x1f]', part)
-                    or part.endswith((" ", "."))
-                    or re.fullmatch(
-                        r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", part
+            if skip:
+                skipped.append(
+                    dict(
+                        path=path,
+                        dest=str(dest),
+                        status="skipped",
+                        reason="Filename collision",
                     )
-                ):
-                    raise ValueError("Invalid portable filename component " + part)
-            dest = Path(r["root"]) / (relative + Path(path).suffix)
-            if not dest.resolve().is_relative_to(Path(r["root"]).resolve()):
-                raise ValueError("Destination escapes the selected library root")
-        if str(dest) != path and dest.exists():
-            raise ValueError("Filename collision " + str(dest))
+                )
+                continue
+        elif str(dest).casefold() in reserved:
+            raise ValueError("Batch filename collision")
+        else:
+            reserved.add(str(dest).casefold())
+        if str(target_root) not in guards:
+            guards[str(target_root)] = music_storage.root_guard(target_root)
         rows.append(
             dict(
                 path=path,
@@ -512,10 +524,40 @@ def plan(d):
                 before=r["tags"],
                 changes={k: v for k, v in changes.items() if k not in locked},
                 hash=r["hash"],
+                sourceRoot=r["root"],
+                destRoot=str(target_root),
+                sourceGuard=guards[r["root"]],
+                destGuard=guards[str(target_root)],
+                fallbacks=fallbacks,
+                draftKey=d.get("draftKey"),
+                draftRevision=d.get("draftRevision"),
             )
         )
-    if len({r["dest"] for r in rows}) != len(rows):
-        raise ValueError("Batch filename collision")
+    for row in rows:
+        p = Path(row["path"])
+        dest = Path(row["dest"])
+        if p != dest and organisation.get("moveSidecars", True):
+            for extension in (".lrc", ".txt"):
+                companion = p.with_suffix(extension)
+                target = dest.with_suffix(extension)
+                if companion.is_symlink():
+                    raise ValueError("Companion sidecar is a symlink")
+                if companion.is_file():
+                    if (
+                        target.exists()
+                        or target.is_symlink()
+                        or str(target).casefold() in reserved
+                    ):
+                        raise ValueError("Companion sidecar collision: " + str(target))
+                    reserved.add(str(target).casefold())
+                    row.setdefault("companions", []).append(
+                        dict(
+                            path=str(companion),
+                            dest=str(target),
+                            before=filehash(companion),
+                            stamp=stamp(companion),
+                        )
+                    )
     for row in rows:
         request = d.get("perFileArt", {}).get(row["path"], d.get("art"))
         specs = list(d.get("sidecars", {}).get(row["path"], []))
@@ -575,6 +617,10 @@ def plan(d):
     key = uuid.uuid4().hex
     with db() as c:
         c.execute("INSERT INTO plans VALUES (?,?)", (key, json.dumps(rows)))
+        c.execute(
+            "INSERT OR REPLACE INTO object_times VALUES (?,?,?)",
+            ("plan", key, time.time()),
+        )
     summary = []
     for row in rows:
         item = dict(row)
@@ -586,7 +632,7 @@ def plan(d):
                 if op.get("asset")
             ]
         summary.append(item)
-    return dict(id=key, rows=summary)
+    return dict(id=key, rows=summary, skipped=skipped)
 
 
 def save_tags(p, changes):
@@ -620,111 +666,28 @@ def exclusive(fn):
 
 @exclusive
 def execute(key):
-    with db() as c:
-        row = c.execute("SELECT record FROM plans WHERE id=?", (key,)).fetchone()
-        if not row:
-            raise ValueError("Review a new plan before writing")
-        rows = json.loads(row[0])
-        c.execute("DELETE FROM plans WHERE id=?", (key,))
-    import music_sidecars
+    import music_recovery
 
-    done = 0
-    for r in rows:
-        p = Path(r["path"])
-        dest = Path(r["dest"])
-        if stamp(p) != r["stamp"]:
-            raise ValueError("External modification " + str(p))
-        if r.get("art", {}).get("folder") and "operations" not in r["art"]:
-            raise ValueError(
-                "Artwork export plan predates sidecar journalling. Review a new plan before writing."
-            )
-        locks_now = set(settings().get("locks", []))
-        if "lyrics" in locks_now:
-            locks_now.update(("syncedlyrics", "instrumental"))
-        if (
-            set(r["changes"]) & locks_now
-            or r.get("art")
-            and locks_now & {"artwork", "pictures", "art"}
-            or any(side.get("asset") is not None for side in r.get("sidecars", []))
-            and locks_now & {"artwork", "pictures", "art"}
-            or any(side.get("text") is not None for side in r.get("sidecars", []))
-            and locks_now & {"lyrics", "syncedlyrics"}
-        ):
-            raise ValueError("Field locks changed. Review a new plan before writing.")
-        for side in r.get("sidecars", []):
-            music_sidecars.check(side)
-        backup = Path(settings().get("backup") or home() / "backups") / uuid.uuid4().hex
-        backup.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(p, backup)
-        with backup.open("rb") as handle:
-            os.fsync(handle.fileno())
-        if filehash(backup) != filehash(p):
-            raise ValueError("Backup verification failed")
-        tid = uuid.uuid4().hex
-        record = dict(
-            path=str(p),
-            dest=str(dest),
-            backup=str(backup),
-            status="prepared",
-            before=filehash(p),
-            time=time.time(),
-            sidecars=music_sidecars.prepare(r.get("sidecars", []), backup.parent),
-        )
-
-        def journal():
-            with db() as c:
-                c.execute(
-                    "INSERT OR REPLACE INTO transactions VALUES (?,?)",
-                    (tid, json.dumps(record)),
-                )
-
-        journal()
-        fd, tmp = tempfile.mkstemp(
-            prefix=".media-tools-tag-", suffix=p.suffix, dir=p.parent
-        )
-        os.close(fd)
-        tmp = Path(tmp)
-        record["temporary"] = str(tmp)
-        journal()
-        try:
-            shutil.copy2(p, tmp)
-            save_tags(tmp, r["changes"])
-            if r.get("art"):
-                import music_art
-
-                music_art.edit(tmp, r["art"])
-            if audiohash(tmp) != r["hash"]:
-                raise ValueError("Audio packet integrity check failed")
-            if stamp(p) != r["stamp"]:
-                raise ValueError("File changed during preparation")
-            record["after"] = filehash(tmp)
-            record["temporary"] = str(tmp)
-            journal()
-            if dest != p:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with dest.open("xb") as out, tmp.open("rb") as inp:
-                    shutil.copyfileobj(inp, out)
-                    out.flush()
-                    os.fsync(out.fileno())
-                if filehash(dest) != filehash(tmp):
-                    raise ValueError("Destination verification failed")
-                p.unlink()
-            else:
-                with tmp.open("rb") as f:
-                    os.fsync(f.fileno())
-                os.replace(tmp, p)
-            for side in r.get("sidecars", []):
-                music_sidecars.publish(side)
-            record.update(status="completed", after=filehash(dest))
-            journal()
-            done += 1
-        finally:
-            tmp.unlink(missing_ok=True)
-    return dict(output="", message=f"Updated {done} files. Originals backed up.")
+    return music_recovery.execute(key)
 
 
 @exclusive
 def undo(key):
+    with db() as c:
+        row = c.execute("SELECT record FROM transactions WHERE id=?", (key,)).fetchone()
+    if not row:
+        raise ValueError("Restoration record unavailable")
+    record = json.loads(row[0])
+    if record.get("version") == 2:
+        import music_recovery
+
+        return music_recovery.restore(key)
+    # The legacy function acquires the same lock; avoid a second flock.
+    return _legacy_undo.__wrapped__(key)
+
+
+@exclusive
+def _legacy_undo(key):
     with db() as c:
         r = json.loads(
             c.execute("SELECT record FROM transactions WHERE id=?", (key,)).fetchone()[
@@ -787,7 +750,57 @@ def undo(key):
 def api(d):
     a = d["action"]
     if a == "settings":
-        return settings(d.get("values"))
+        import music_state
+
+        return music_state.public(settings(d.get("values")))
+    if a in (
+        "draft_load",
+        "draft_save",
+        "draft_delete",
+        "draft_list",
+        "draft_rebase",
+        "draft_undo",
+        "draft_redo",
+        "settings_import",
+        "settings_export",
+        "preview_cleanup",
+    ):
+        import music_state
+
+        return music_state.api(d)
+    if a in ("organisation_presets", "empty_directories"):
+        import music_organise
+
+        return (
+            music_organise.preset(d)
+            if a == "organisation_presets"
+            else music_organise.empty_directories(d)
+        )
+    if a == "recovery_list":
+        import music_recovery
+
+        return music_recovery.inspect(d)
+    if a == "storage_register":
+        import music_storage
+
+        path = str(Path(d["path"]).expanduser().absolute())
+        if path not in settings().get("roots", []) and path != settings().get("backup"):
+            raise ValueError("Choose a configured library/backup root")
+        if d.get("confirm") is not True:
+            raise ValueError("Confirm the current storage identity first")
+        identity = music_storage.identity(path)
+        with db() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO storage_roots VALUES (?,?)",
+                (path, json.dumps(identity)),
+            )
+            c.execute(
+                "UPDATE roots SET device=? WHERE path=?", (identity["device"], path)
+            )
+        return dict(
+            message="Storage identity registered. Rescan before creating new plans."
+        )
+
     if a == "list":
         return listing(d)
     if a in ("align", "reassign", "match_plan"):

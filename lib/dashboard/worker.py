@@ -20,6 +20,9 @@ def process(tool, data, work):
         emit(dict(percent=percent))
 
     if tool=='music':
+        if data['action']=='recover':
+            import music_recovery
+            return music_recovery.recover(data)
         if data['action']=='enrichment_scan':
             import music_enrich
             return music_enrich.scan(data['paths'],progress,data.get('online',False),data.get('low',500))

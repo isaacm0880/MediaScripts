@@ -113,6 +113,10 @@ def prepare(specs, backup_dir):
 
 
 def publish(spec):
+    if spec.get("_state") is not None:
+        import music_recovery
+
+        return music_recovery.sidecar_publish(spec, spec["_state"], spec["_journal"])
     check(spec)
     path = Path(spec["path"])
     path.parent.mkdir(parents=True, exist_ok=True)

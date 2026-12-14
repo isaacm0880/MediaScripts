@@ -291,6 +291,9 @@ class Dashboard(BaseHTTPRequestHandler):
                         action=data['action']
                         if action in ('scan','enrichment_scan'):
                             result=jobs().submit('music',data,music.home())
+                        elif action=='recover':
+                            if data.get('confirm') is not True:raise ValueError('Confirm inspected recovery first.')
+                            result=jobs().submit('music',data,music.home())
                         elif action=='write':
                             if data.get('confirm') is not True:raise ValueError('Confirm the reviewed plan first.')
                             result=jobs().submit('music',dict(action='write',id=data['id']),music.home())
