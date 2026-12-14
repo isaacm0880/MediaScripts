@@ -32,6 +32,7 @@ def inspect():
     except (OSError, subprocess.TimeoutExpired) as exc:
         info["AI runtime"] = str(exc)
     if shutil.which("ffmpeg"):
+        info["Studio speed and pitch"] = "Rubber Band available" if "rubberband" in subprocess.run(["ffmpeg","-hide_banner","-filters"],capture_output=True,text=True).stdout else "Requires FFmpeg with rubberband"
         result = subprocess.run(
             ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True
         )

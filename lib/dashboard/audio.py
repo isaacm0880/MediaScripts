@@ -66,7 +66,9 @@ def process(path, data, work=None, report=None):
         raise ValueError("Selected audio track is missing.")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", f"0:a:{index}"]
     if work is None:
-        sample = sp.check_output(cmd + ["-t", "15", "-ac", "2", "-ar", "44100", "-f", "wav", "-"])
+        sample = sp.check_output(
+            cmd + ["-t", "15", "-ac", "2", "-ar", "44100", "-f", "wav", "-"]
+        )
         return dict(src="data:audio/wav;base64," + base64.b64encode(sample).decode())
     fmt = data["format"]
     if fmt == "copy":
@@ -96,7 +98,9 @@ def process(path, data, work=None, report=None):
         ]:
             if data[key] != "source":
                 value = int(data[key])
-                if value not in choices or (fmt == "opus" and key == "rate" and value != 48000):
+                if value not in choices or (
+                    fmt == "opus" and key == "rate" and value != 48000
+                ):
                     raise ValueError(
                         "Unsupported channel count or sample rate. Use 48 kHz for Opus."
                     )
@@ -106,9 +110,16 @@ def process(path, data, work=None, report=None):
         cmd += ["-map_metadata:s:a", "-1"]
     target = work / (path.stem + "-audio." + ext)
     duration = float(meta["format"].get("duration", 0))
+    return encode(cmd, target, duration, report)
+
+
+def encode(cmd, target, duration, report):
     with tempfile.TemporaryFile() as log:
         with sp.Popen(
-            cmd + ["-progress", "pipe:1", str(target)], stdout=sp.PIPE, stderr=log, text=True
+            cmd + ["-progress", "pipe:1", str(target)],
+            stdout=sp.PIPE,
+            stderr=log,
+            text=True,
         ) as proc:
             for line in proc.stdout:
                 key, _, value = line.strip().partition("=")
@@ -116,6 +127,8 @@ def process(path, data, work=None, report=None):
                     report(min(99, int(int(value) / 10000 / duration)))
         if proc.returncode:
             log.seek(max(0, log.tell() - 900))
-            raise ValueError(log.read().decode(errors="replace") or "Audio export failed.")
+            raise ValueError(
+                log.read().decode(errors="replace") or "Audio export failed."
+            )
     inspect(target)
     return dict(output=str(target))
