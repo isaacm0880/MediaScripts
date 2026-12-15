@@ -316,6 +316,12 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.path == '/ui-theme.css' and self.command == 'GET':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/css; charset=utf-8')
+            self.send_header('Cache-Control', 'no-cache')
+            self.end_headers()
+            return self.wfile.write((LIB / 'ui-theme.css').read_bytes())
         if self.path == '/registry.json' and self.command == 'GET':
             return apps['convert'].Handler.send(self, web_registry(availability=True))
         definition = REGISTRY.get(self.tool) if self.tool in TOOLS else None

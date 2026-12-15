@@ -184,6 +184,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
+        if self.headers.get('Host') == host and self.path == '/ui-theme.css':
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/css; charset=utf-8')
+            self.send_header('Cache-Control', 'no-cache')
+            self.end_headers()
+            return self.wfile.write((ROOT.parent / 'ui-theme.css').read_bytes())
         if self.headers.get('Host')==host and self.path.startswith('/progress/'):
             key=self.path.removeprefix('/progress/')
             return self.send(json.dumps(jobs.get(key,dict(error='Export status expired'))).encode())

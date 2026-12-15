@@ -1,0 +1,57 @@
+
+/* ───────────── Tokens ───────────── */
+:root{
+  color-scheme:dark;
+  --bg:#1a1b1e;
+  --side:#151618;
+  --panel:#212327;
+  --raised:#2a2c31;
+  --inset:#17181b;
+  --line:#303339;
+  --line-2:#42454c;
+  --text:#e7e8eb;
+  --muted:#9b9fa7;
+  --faint:#80848c;
+  --brand:#b2f581;
+  --brand-ink:#15210d;
+  --info:#8ed7ff;
+  --warn:#ffd28a;
+  --danger:#ffaca4;
+  --accent:var(--brand);
+  --top:56px;
+  --side-w:244px;
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Menlo,Consolas,monospace;
+}
+
+
+/* Shared presentation for embedded workspaces and independent launchers. */
+*{box-sizing:border-box}
+html{background:var(--bg);color-scheme:dark;scrollbar-color:#42454c var(--bg)}
+body{background:var(--bg);color:var(--text);font:14px/1.55 var(--font);-webkit-font-smoothing:antialiased;accent-color:var(--brand)}
+h1{font-size:26px;letter-spacing:-.025em;line-height:1.2}h2{font-size:17px;letter-spacing:-.015em}h3{letter-spacing:-.01em}
+p,label,small,.muted,.hint{color:var(--muted)}
+a{color:var(--brand)}
+button,input,select,textarea{font-family:var(--font);font-size:14px;color:var(--text);border-color:var(--line-2);border-radius:6px;box-shadow:none}
+input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{background-color:var(--inset)}
+button{background:var(--raised);min-height:34px;font-weight:600;transition:background .12s,border-color .12s}
+button:hover{background:#33363c;border-color:#5a5e66}
+button.primary,.primary{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
+button.primary:hover{background:#c4f99c;border-color:#c4f99c}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+input[type=checkbox],input[type=radio],input[type=range],progress{accent-color:var(--brand)}
+section,article,aside,.panel,.card,.enrich-card{background-color:var(--panel);border-color:var(--line);border-radius:9px;box-shadow:none}
+header,footer{background-color:var(--bg);border-color:var(--line)}
+details{border-color:var(--line);background-color:var(--inset);border-radius:8px}
+summary{cursor:pointer;font-weight:600}
+dialog{background:var(--panel);color:var(--text);border-color:var(--line-2);border-radius:10px}
+dialog::backdrop{background:rgb(0 0 0 / .65)}
+td,th{border-color:var(--line)}th{color:var(--muted)}tr:hover{background:var(--raised)}
+tr.selected,.lyric-active{background:color-mix(in srgb,var(--brand) 13%,var(--panel))}
+pre,code{font-family:var(--mono)}
+#drop,#zone{background:var(--inset);border-color:var(--line-2);border-radius:9px}
+#drop.over,#zone.over{background:color-mix(in srgb,var(--brand) 7%,var(--inset));border-color:var(--brand)}
+progress{border-radius:99px}progress::-webkit-progress-value{background:var(--brand)}progress::-moz-progress-bar{background:var(--brand)}
+::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
