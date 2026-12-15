@@ -36,8 +36,8 @@ def codec(value):
 
 def select(info,o):
     formats=[f for f in info.get('formats',[]) if not f.get('has_drm') and f.get('format_id')]
-    def video(f):return f.get('vcodec') not in (None,'none') or bool(f.get('height'))
-    def audio(f):return f.get('acodec') not in (None,'none') or (not video(f) and f.get('ext') in ('mp3','m4a','aac','flac','wav','opus','ogg'))
+    def video(f):return f.get('vcodec') not in (None,'none') or bool(f.get('height')) or (f.get('vcodec') is None and f.get('ext') in ('mp4','mkv','webm','mov','avi'))
+    def audio(f):return (video(f) and f.get('acodec') is None) or f.get('acodec') not in (None,'none') or (not video(f) and f.get('ext') in ('mp3','m4a','aac','flac','wav','opus','ogg'))
     def score(f):return (f.get('height') or 0,f.get('fps') or 0,f.get('tbr') or f.get('abr') or 0,f.get('filesize') or 0)
     def prefer(items,key,desired):
         if desired=='any':return items

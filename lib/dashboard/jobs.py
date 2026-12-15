@@ -58,14 +58,16 @@ class Jobs:
         self.db.execute("CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, record TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS presets (name TEXT PRIMARY KEY, record TEXT)")
         for job in self.all():
-            if job["status"] in ("queued", "running"):
+            if job["status"] in ("queued", "running", "paused"):
                 self.save(job, status="interrupted", error="Dashboard stopped. Retry explicitly.")
-            if job["status"] in ("cancelled", "interrupted") and not job.get("cleaned"):
+            if job["tool"] != "downloader" and job["status"] in ("cancelled", "interrupted") and not job.get("cleaned"):
                 work = Path(job["folder"]) / (".media-tools-" + job["id"])
                 shutil.rmtree(work, ignore_errors=True)
                 self.save(job, cleaned=True)
         self.thread = threading.Thread(target=self.consume, daemon=True)
         self.thread.start()
+        from download_lane import Lane
+        self.downloads = Lane(self)
 
     def all(self):
         with self.lock:
@@ -97,6 +99,7 @@ class Jobs:
             )
 
     def submit(self, tool, data, folder):
+        if tool == 'downloader':return self.downloads.submit(data,folder)
         key = uuid.uuid4().hex
         with self.lock:
             self.save(
@@ -151,13 +154,14 @@ class Jobs:
             if action == "clear":
                 with self.db:
                     for job in self.all():
-                        if job["status"] not in ("running", "queued"):
+                        if job["status"] not in ("running", "queued", "paused") and job["tool"] != "downloader":
                             self.db.execute("DELETE FROM jobs WHERE id=?", (job["id"],))
                 return {}
             job = self.get(request["id"])
+            if job["tool"] == "downloader":return self.downloads.action(request)
             if action == "retry" and job["status"] in ("failed", "cancelled", "interrupted"):
                 return self.submit(job["tool"], job["data"], job["folder"])
-            if action == "cancel" and job["status"] in ("queued", "running"):
+            if action == "cancel" and job["status"] in ("queued", "running", "paused"):
                 if job["status"] == "running" and self.active and self.active.poll() is None:
                     try:
                         os.killpg(self.active.pid, signal.SIGKILL)
@@ -252,7 +256,7 @@ class Jobs:
     def close(self):
         with self.lock:
             for job in self.all():
-                if job["status"] in ("queued", "running"):
+                if job["status"] in ("queued", "running", "paused"):
                     self.save(
                         job, status="interrupted", error="Dashboard stopped. Retry explicitly."
                     )
@@ -262,6 +266,7 @@ class Jobs:
                 except ProcessLookupError:
                     pass
             self.pending.put(None)
+        self.downloads.stop()
         self.thread.join()
         self.db.close()
         self.owner.close()

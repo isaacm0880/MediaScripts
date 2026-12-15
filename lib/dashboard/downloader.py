@@ -50,6 +50,8 @@ def db():
 def clean_options(value,base=None):
     if not isinstance(value,dict) or set(value)-SETTING_KEYS:raise ValueError('Unknown downloader preference')
     options={**copy.deepcopy(base or DEFAULTS),**copy.deepcopy(value)}
+    for key,default in DEFAULTS.items():
+        if isinstance(default,bool) and not isinstance(options[key],bool):raise ValueError(key+' must be a boolean')
     if options['mode'] not in ('video','videoOnly','audio'):raise ValueError('Choose video/audio mode')
     if options['container'] not in ('original','mkv','mp4','webm','mov'):raise ValueError('Unsupported container')
     if options['audioFormat'] not in ('original','mp3','flac','wav','aac','m4a','opus'):raise ValueError('Unsupported audio format')
@@ -72,10 +74,16 @@ def clean_options(value,base=None):
     import download_formats
     download_formats.filename(dict(title='Preview title',id='example',playlist_index=1,playlist='Playlist',uploader='Uploader',upload_date='20260101'),options,playlist=False)
     download_formats.filename(dict(title='Preview title',id='example',playlist_index=1,playlist='Playlist',uploader='Uploader',upload_date='20260101'),options,playlist=True)
+    if (options['postMusic'] or any(s.get('tool')=='music' for s in options['workflow'] if isinstance(s,dict))) and options['mode']!='audio':raise ValueError('Automatic Music Manager transfer requires Audio only mode')
+    if any(s.get('tool')=='music' for s in options['workflow'] if isinstance(s,dict)):options['postMusic']=True
     if len(options['workflow'])>8:raise ValueError('A workflow can contain at most eight steps')
     for step in options['workflow']:
         if not isinstance(step,dict) or step.get('tool') not in ('crop','resolve','video','music'):raise ValueError('Unsupported automatic workflow step')
         if set(step)-{'tool','options'} or not isinstance(step.get('options',{}),dict):raise ValueError('Invalid workflow options')
+        if step['tool']=='crop' and set(step.get('options',{}))-{'encoder','container','quality'}:raise ValueError('Unsupported Framecut workflow option')
+        if step['tool']=='resolve' and set(step.get('options',{}))-{'container','video','audio','track','sample','stereo','subs','fps'}:raise ValueError('Unsupported Resolve workflow option')
+        if step['tool']=='video' and set(step.get('options',{}))-{'operation','options'}:raise ValueError('Unsupported Video Workbench workflow option')
+        if step['tool']=='video' and set(step.get('options',{}).get('options',{})) & {'extra','paths','path'}:raise ValueError('Workflows cannot read additional local inputs')
         if any(security.SENSITIVE.search(str(k)) for k in step.get('options',{})):raise ValueError('Credentials do not belong in workflows')
     return options
 
@@ -151,6 +159,7 @@ class Logger:
         self.messages.append(message);self.messages=self.messages[-200:]
         if self.task:
             path=home()/'tasks'/self.task/'diagnostic.log';path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            if path.exists() and path.stat().st_size>2*1024*1024:path.write_text('[Earlier diagnostics expired]\n')
             with path.open('a') as f:f.write(message+'\n')
             os.chmod(path,0o600)
     def debug(self,message):
@@ -197,16 +206,24 @@ def analyse(d,work,report):
             title=str(info.get('title') or 'Download')[:1000]
             for position,item in enumerate(entries,1):
                 if position>100000:raise ValueError('Playlist exceeds 100000 entries; analyse a smaller channel/playlist')
-                if not item:continue
+                if not item:
+                    key=uuid.uuid4().hex
+                    unavailable=dict(id=key,title='Unavailable playlist entry',position=position,unavailable=True,playlist=title)
+                    with db() as c:c.execute('INSERT INTO entries VALUES (?,?,?,?)',(key,d['id'],position,json.dumps(unavailable)))
+                    completed+=1;continue
                 key=uuid.uuid4().hex
                 url=item.get('webpage_url') or item.get('url')
                 if not url or not str(url).startswith(('http://','https://')):
                     if (item.get('ie_key') or '').lower()=='youtube' and re.fullmatch(r'[A-Za-z0-9_-]{6,30}',str(item.get('id',''))):url='https://www.youtube.com/watch?v='+item['id']
-                    else:continue
+                    else:
+                        key=uuid.uuid4().hex;unavailable=dict(id=key,title=str(item.get('title') or 'Unsupported playlist entry'),position=position,unavailable=True,playlist=title)
+                        with db() as c:c.execute('INSERT INTO entries VALUES (?,?,?,?)',(key,d['id'],position,json.dumps(unavailable)))
+                        completed+=1;continue
                 source_id=analysis['source'] if info is item else source(url,record.get('credential'))
                 normalized={**public_info(item), 'id':key,'source':source_id,'ieKey':item.get('ie_key'),'position':item.get('playlist_index') or position,'playlist':title if info is not item else '', 'ready':bool(item.get('formats'))}
                 normalized['mediaId']=str(item.get('id') or key)
                 normalized['id']=key
+                normalized['thumbnail']=thumbnail(ydl,item)
                 with db() as c:c.execute('INSERT INTO entries VALUES (?,?,?,?)',(key,d['id'],int(normalized['position']),json.dumps(normalized)))
                 completed+=1
                 if completed%20==0:report(dict(stage='analysing',entries=completed))
@@ -223,8 +240,9 @@ def hydrate(key):
     try:
         with security.guarded_ydl({**base_options(logger),**auth,'noplaylist':True}) as ydl:
             raw=ydl.extract_info(record['url'],download=False)
+            thumb=thumbnail(ydl,raw or {})
         if not raw or raw.get('_type')=='playlist':raise ValueError('Select an individual playlist entry')
-        item.update(public_info(raw),ready=True);item['id']=key;item['mediaId']=str(raw.get('id') or key)
+        item.update(public_info(raw),ready=True,thumbnail=thumb);item['id']=key;item['mediaId']=str(raw.get('id') or key)
         with db() as c:c.execute('UPDATE entries SET record=? WHERE id=?',(json.dumps(item),key))
         return public_entry(item)
     except Exception as exc:raise ValueError(security.redact(exc,secrets)) from None
@@ -278,3 +296,128 @@ def api(d):
             elif operation=='delete':c.execute('DELETE FROM presets WHERE name=?',(d['name'],))
             return dict(presets={r['name']:json.loads(r['record']) for r in c.execute('SELECT * FROM presets')})
     raise ValueError('Unknown downloader action')
+
+
+def thumbnail(ydl,info):
+    """Fetch/cache bounded thumbnails through the same network guard, not browsers."""
+    url=info.get('thumbnail')
+    if not url:return None
+    try:
+        import io
+        from PIL import Image
+        with ydl.urlopen(url) as response:data=response.read(8*1024*1024+1)
+        if len(data)>8*1024*1024:return None
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width*image.height>40000000:return None
+            image.thumbnail((640,640));image=image.convert('RGB')
+            key=uuid.uuid4().hex;folder=home()/'thumbnails';folder.mkdir(mode=0o700,exist_ok=True)
+            image.save(folder/(key+'.jpg'),quality=82)
+        return '/downloader/asset/'+key+'.jpg'
+    except Exception:return None
+
+
+def dependencies():
+    import shutil
+    from download_runtime import python
+    versions={}
+    for name in ('ffmpeg','ffprobe','aria2c'):
+        path=shutil.which(name)
+        if not path:versions[name]=dict(available=False,version='Not installed');continue
+        try:
+            result=sp.run([path,'--version' if name=='aria2c' else '-version'],capture_output=True,text=True,timeout=10)
+            versions[name]=dict(available=result.returncode==0,version=result.stdout.splitlines()[0][:200])
+        except (OSError,sp.TimeoutExpired):versions[name]=dict(available=False,version='Could not query')
+    try:
+        version=sp.check_output([python(),'-c','import yt_dlp.version;print(yt_dlp.version.__version__)'],stderr=sp.DEVNULL,text=True,timeout=10).strip()
+        versions['yt-dlp']=dict(available=True,version=version,isolated=Path(python()).absolute()!=Path(sys.executable).absolute())
+    except (OSError,sp.SubprocessError):versions['yt-dlp']=dict(available=False,version='Not installed')
+    return dict(dependencies=versions,keyring=importlib.util.find_spec('keyring') is not None)
+
+
+def dispatch(data,manager,pick):
+    """Server adapter: only opaque IDs/options go into shared queue history."""
+    action=data['action']
+    if action=='analyse':
+        urls=data.get('urls')
+        if not isinstance(urls,list) or not 1<=len(urls)<=100:raise ValueError('Enter 1–100 URLs per analysis request')
+        result=[]
+        for url in urls:
+            key=start_analysis(url,data.get('credential'));job=manager.submit('downloader',dict(action='analyse',id=key),home());result.append(dict(analysis=key,**job))
+        return dict(analyses=result)
+    if action=='download':
+        from media_settings import load_folders,check_folder
+        import download_transfer
+        options=clean_options(data.get('options',{}),settings())
+        folder=data.get('folder') or load_folders()['download_audio' if options['mode']=='audio' else 'downloader'] or load_folders()['default']
+        if not folder:raise ValueError('Choose a download folder or set a default in Settings')
+        folder=check_folder(folder)
+        # Entire matching playlist selections are resolved server-side, beyond displayed pages.
+        ids=data.get('ids',[])
+        if data.get('analysis') and data.get('all'):
+            with db() as c:rows=c.execute('SELECT record FROM entries WHERE analysis=? ORDER BY position',(data['analysis'],)).fetchall()
+            records=[json.loads(row[0]) for row in rows]
+            if data.get('search'):records=[r for r in records if data['search'].casefold() in str(r.get('title') or '').casefold()]
+            ids=[r['id'] for r in records if not r.get('unavailable')]
+        if data.get('analysis') and data.get('ranges'):
+            positions=set()
+            for part in str(data['ranges']).split(','):
+                if not re.fullmatch(r'\s*\d+(?:\s*-\s*\d+)?\s*',part):raise ValueError('Use playlist ranges such as 1-5,8,12-15')
+                pair=list(map(int,part.split('-')));a=pair[0];b=pair[-1]
+                if a<1 or b<a or b-a>100000:raise ValueError('Invalid playlist range')
+                positions.update(range(a,b+1))
+            with db() as c:rows=c.execute('SELECT id,position FROM entries WHERE analysis=? ORDER BY position',(data['analysis'],)).fetchall()
+            ids=[r['id'] for r in rows if r['position'] in positions]
+        if not isinstance(ids,list) or not 1<=len(ids)<=100000:raise ValueError('Select at least one available entry')
+        jobs=[]
+        for key in dict.fromkeys(ids):
+            task=download_transfer.create(key,options,folder);jobs.append(manager.submit('downloader',dict(action='download',id=task),folder))
+        settings(options);return dict(jobs=jobs)
+    if action=='jobs':
+        values=[]
+        for job in manager.all():
+            if job['tool']!='downloader':continue
+            value=dict(job)
+            if job['data']['action']=='download':
+                try:
+                    task=get('tasks',job['data']['id']);item=entry(task['entry']);value.update(title=item.get('title'),thumbnail=item.get('thumbnail'),task=task['id'])
+                except ValueError:pass
+            else:value['title']='Analyse links' if job['data']['action']=='analyse' else 'Update isolated yt-dlp'
+            values.append(value)
+        return dict(jobs=values)
+    if action=='pick':return dict(path=pick('--getexistingdirectory',Path.home()))
+    if action=='dependencies':return dependencies()
+    if action=='update':
+        if any(j['tool']=='downloader' and j['status'] in ('queued','running','paused') for j in manager.all()):raise ValueError('Finish or cancel active downloader jobs before updating')
+        script=Path(__file__).resolve().parents[2]/'bin/media-tools-setup-downloader'
+        # Update in a separate queued worker; avoids blocking the HTTP server.
+        return manager.submit('downloader',dict(action='update'),home())
+    if action in ('open','reveal','logs','discard','remove'):
+        job=manager.get(data['id'])
+        if job['tool']!='downloader':raise ValueError('Choose a downloader item')
+        if action=='logs':
+            key=job['data']['id'];path=home()/'tasks'/key/'diagnostic.log'
+            return dict(log=path.read_text()[-24000:] if path.is_file() else job.get('error','No diagnostics yet'))
+        if action in ('discard','remove'):
+            if job['status'] in ('running','queued','paused'):raise ValueError('Cancel this item before removing its checkpoints')
+            shutil=__import__('shutil');shutil.rmtree(Path(job['folder'])/('.media-tools-'+job['id']),ignore_errors=True)
+            if action=='remove':
+                with manager.lock,manager.db:manager.db.execute('DELETE FROM jobs WHERE id=?',(job['id'],))
+            return {}
+        result=job.get('result',{});output=Path(result.get('output',''))
+        if job['status']!='completed' or not output.is_dir():raise ValueError('Completed output folder is unavailable')
+        name=data.get('file') or next(iter(result.get('files',[])),None)
+        if not name or name not in result.get('files',[]) or Path(name).name!=name:raise ValueError('Choose a registered downloaded file')
+        path=output/name
+        if not path.is_file() or path.is_symlink():raise ValueError('Downloaded file is unavailable')
+        command=['dolphin','--select',str(path)] if action=='reveal' else ['xdg-open',str(path)]
+        sp.Popen(command,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL);return {}
+    return api(data)
+
+
+def serve(request,endpoint):
+    match=re.fullmatch(r'asset/([a-f0-9]{32})\.jpg',endpoint)
+    if not match:return request.send_error(404)
+    path=home()/'thumbnails'/(match[1]+'.jpg')
+    if not path.is_file():return request.send_error(404)
+    import video_common
+    return video_common.serve_file(request,path,'image/jpeg')

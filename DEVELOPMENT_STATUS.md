@@ -30,3 +30,12 @@ playlist metadata persistence, desktop-secret references, memory-only cookies,
 redacted metadata/logs, constrained filename templates and format planner.
 Focused tests: 4 passed (test_downloader.py). Actual local HTTP and blocked
 redirect tested. No real credentials/profile access. Queue/UI not connected yet.
+
+Milestone 2 implemented: real native yt-dlp transfers and local FFmpeg outputs,
+shared concurrent download lane, live byte/speed/ETA/stage progress, network
+pause/resume, cancel/retry, durable checkpoints, archive checks, no-overwrite
+atomic bundles and checksum-verified publication recovery. Targeted Downloader
+suite: 7 passed, including real queued HTTP video/FLAC, pause/cancel/retry,
+archive and external-modification recovery refusal. Existing queue: 4 passed,
+1 optional VA-API skip. UI and isolated updater are connected but browser,
+advanced extras/workflows, documentation and final regression remain underway.
