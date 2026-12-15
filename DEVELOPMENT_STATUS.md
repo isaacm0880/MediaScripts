@@ -31,4 +31,10 @@ actual Resolve timeline/marker import, AMD device execution, representative
 full-length movie/NAS throughput and failure semantics, HDR/rotation/colour,
 subjective sound/stabilisation/device playback, and broad character accuracy.
 TransNetV2 is evaluated but unintegrated; integer-CFR EDL/FCPXML are experimental.
-Manual splitting and CPU exports need no optional models. Do not start Phase 6/7.
+Manual splitting and CPU exports need no optional models.
+## Next milestones (issue #4)
+
+1. Phase 6 — implement the local Parabolic alternative with yt-dlp and FFmpeg. Stop after downloader verification and handoff.
+2. Phase 7 — local AI tools, last and separately scheduled.
+
+Docker and multi-user hosting are deferred. Keep desktop mode loopback-only.
