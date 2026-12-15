@@ -76,6 +76,41 @@ class Dashboard(unittest.TestCase):
             self.assertIn('output',result or {})
             self.assertTrue(Path(result['output']).is_file())
 
+    def test_consolidated_media(self):
+        import base64
+        # Both cover previews must represent the same disposable embedded image.
+        for tool, dimensions in [('cover','140x110'),('square','110x110')]:
+            r=self.api('/'+tool+'/api',action='preview',path=str(self.clip))
+            self.assertEqual(r['dimensions'],dimensions)
+            self.assertTrue(base64.b64decode(r['after'].split(',')[1]).startswith(b'\x89PNG'))
+        # Content detection, optional resize and metadata controls use the native PNG path.
+        disguised=self.folder/'disguised.bin'
+        disguised.write_bytes(self.image.read_bytes())
+        r=self.api('/image/api',action='preview',path=str(disguised),format='png',native=True,
+                   width=70,height=55,lock=True,strip=False,quality=85)
+        self.assertEqual(r['dimensions'],'70x55')
+        # Select Resolve through the general endpoint and general conversion through the old one.
+        for route,preset,extension in [('convert','resolve','.mov'),('resolve','general','.mp4')]:
+            job=self.api('/'+route+'/api',action='convert',preset=preset,path=str(self.clip),
+                         profile='mp4',container='mov',video='copy',audio='pcm_s24le',
+                         track='all',quality='normal')['job']
+            for _ in range(100):
+                time.sleep(.1)
+                r=self.api('/convert/status/'+job)
+                if r['result']:
+                    break
+            self.assertNotIn('error',r['result'])
+            output=Path(r['result']['output'])
+            self.assertEqual(output.suffix,extension)
+            sp.run(['ffmpeg','-v','error','-i',str(output),'-f','null','-'],check=True)
+            if preset=='resolve':
+                streams=json.loads(sp.check_output(['ffprobe','-v','error','-select_streams','a',
+                                    '-show_entries','stream=codec_name','-of','json',str(output)]))['streams']
+                self.assertEqual(streams[0]['codec_name'],'pcm_s24le')
+        for old in ('png','square','cover','presence','keyboard'):
+            with urlopen(self.url+'/'+old+'/') as response:
+                self.assertTrue(response.url.endswith('/#'+old))
+
     def test_export_folders(self):
         initial=self.api('/settings/api',action='load')['folders']
         self.addCleanup(self.api,'/settings/api',action='save',folders=initial)
@@ -180,13 +215,25 @@ class DesktopControls(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('dashboard', ROOT/'lib/dashboard/server.py')
         dashboard=importlib.util.module_from_spec(spec)
         spec.loader.exec_module(dashboard)
-        with patch.object(dashboard,'run',return_value='true') as call:
-            for action,method in [('enable','unloadModule'),('disable','loadModule')]:
-                dashboard.desktop('keyboard',dict(action=action))
-                self.assertEqual(call.call_args.args[-2:],('org.kde.kded6.'+method,'appmenu'))
+        with patch.object(dashboard,'run') as call:
+            for action,method,modules in [('enable','unloadModule',''),('disable','loadModule','appmenu')]:
+                call.side_effect=['true',modules]
+                result=dashboard.desktop('keyboard',dict(action=action))
+                self.assertEqual(result['running'],action=='enable')
+                self.assertEqual(call.call_args_list[-2].args[-2:],('org.kde.kded6.'+method,'appmenu'))
+            call.side_effect=['false']
+            with self.assertRaisesRegex(ValueError,'declined'):
+                dashboard.desktop('keyboard',dict(action='enable'))
+            call.side_effect=['true','appmenu']
+            with self.assertRaisesRegex(ValueError,'did not apply'):
+                dashboard.desktop('keyboard',dict(action='enable'))
+            call.side_effect=ValueError('D-Bus unavailable')
+            with self.assertRaisesRegex(ValueError,'unavailable'):
+                dashboard.desktop('keyboard',dict(action='status'))
         worker=Mock()
         worker.poll.return_value=None
-        with patch.object(dashboard.sp,'Popen',return_value=worker) as launch, \
+        with patch.object(dashboard,'external_presence',return_value=False), \
+                patch.object(dashboard.sp,'Popen',return_value=worker) as launch, \
                 patch.object(dashboard,'presence_defaults',return_value=dict(
                     app_id='1234',image_key='logo',hide_project=True)):
 

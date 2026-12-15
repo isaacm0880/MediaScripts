@@ -143,6 +143,23 @@ def stop_presence():
     presence = presence_log = None
 
 
+def external_presence():
+    """Observe same-user desktop workers without taking ownership of them."""
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid != os.getuid():
+                continue
+            args = (entry/'cmdline').read_bytes().split(b'\0')
+            if any(Path(os.fsdecode(arg)).name == 'resolve_presence.py' for arg in args[1:3]):
+                if not presence or int(entry.name) != presence.pid:
+                    return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def desktop(name, data):
     global presence, presence_log
     action = data['action']
@@ -165,11 +182,18 @@ def desktop(name, data):
             return dict(path=apps['convert'].dialog('--getexistingdirectory', Path.home()))
         raise ValueError('Invalid action.')
     if name == 'keyboard':
-        method = {'enable':'unloadModule', 'disable':'loadModule'}[action]
-        result = run('qdbus6', 'org.kde.kded6', '/kded', 'org.kde.kded6.'+method, 'appmenu')
-        if result.lower() == 'false':
-            raise ValueError('KDE declined the appmenu change.')
-        return {'message':'Keyboard fix '+action+'d.'}
+        if action not in ('status','enable','disable'):
+            raise ValueError('Invalid keyboard action.')
+        if action != 'status':
+            method = {'enable':'unloadModule', 'disable':'loadModule'}[action]
+            result = run('qdbus6', 'org.kde.kded6', '/kded', 'org.kde.kded6.'+method, 'appmenu')
+            if result.lower() == 'false':
+                raise ValueError('KDE declined the appmenu change.')
+        modules = run('qdbus6', 'org.kde.kded6', '/kded', 'org.kde.kded6.loadedModules').split()
+        enabled = 'appmenu' not in modules
+        if action != 'status' and enabled != (action == 'enable'):
+            raise ValueError('KDE did not apply the requested appmenu state.')
+        return dict(running=enabled, message='Keyboard fix '+('enabled (appmenu unloaded).' if enabled else 'disabled (appmenu loaded).'))
     if action == 'settings':
         return presence_defaults()
     if action in ('save','start') and 'id' in data:
@@ -179,7 +203,7 @@ def desktop(name, data):
             return dict(saved, message='Saved to desktop settings. Restart any running presence to apply.')
     if action == 'stop':
         stop_presence()
-    if action == 'start':
+    if action == 'start' and not external_presence():
         saved = presence_defaults()
         stop_presence()
         args = [sys.executable, '-u', str(LIB/'resolve_presence.py'), '--app-id', saved['app_id']]
@@ -190,11 +214,13 @@ def desktop(name, data):
         presence_log = tempfile.TemporaryFile()
         presence = sp.Popen(args, stdout=presence_log, stderr=sp.STDOUT, stdin=sp.DEVNULL)
     if presence and presence.poll() is None:
-        return {'message':'Presence worker running.', 'running':True}
+        return {'message':'Presence worker running.', 'running':True, 'controllable':True}
+    if external_presence():
+        return dict(message='Presence running in the desktop app. Stop it there before using this switch.', running=True, controllable=False)
     if presence and presence.returncode:
         presence_log.seek(max(0, presence_log.tell()-600))
-        return {'message':presence_log.read().decode(errors='replace') or 'Worker exited.'}
-    return {'message':'Presence worker stopped.'}
+        return {'message':presence_log.read().decode(errors='replace') or 'Worker exited.', 'running':False, 'controllable':True}
+    return {'message':'Presence worker stopped.', 'running':False, 'controllable':True}
 
 
 uploads = {}
@@ -261,6 +287,8 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.command == 'GET' and not endpoint and self.tool in ('png','cover','square','presence','keyboard'):
+            self.send_response(302);self.send_header('Location', '/#'+self.tool);self.end_headers();return
         if self.tool=="ai" and self.command=="GET":
             if endpoint:return ai_tools.serve(self,endpoint)
             return apps['convert'].Handler.send(self,(HERE/'ai.html').read_bytes())
@@ -381,6 +409,14 @@ class Dashboard(BaseHTTPRequestHandler):
                         if not path.is_file():
                             raise ValueError('Select an image.')
                         result = images.preview(self.tool, path, data)
+                    elif self.tool in ('cover','square') and data['action']=='preview':
+                        path = Path(data['path']).expanduser().resolve(strict=True)
+                        with tempfile.TemporaryDirectory() as tmp:
+                            before, after = Path(tmp)/'original.png', Path(tmp)/('square.jpg' if self.tool=='square' else 'cover.png')
+                            artwork(path, before, False)
+                            artwork(path, after, self.tool=='square')
+                            result = dict(before=images.thumbnail(before), after=images.thumbnail(after),
+                                          size=after.stat().st_size, dimensions=run('magick','identify','-format','%wx%h',str(after)))
                     elif self.tool == 'audio' and data['action'] in ('tracks','preview'):
                         path = Path(data['path']).expanduser().resolve(strict=True)
                         result = audio.tracks(path) if data['action']=='tracks' else audio.process(path, data)

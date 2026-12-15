@@ -59,6 +59,7 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <label id="pngNativeLabel"><input id="pngNative" checked type="checkbox"> Use original PNG converter (GIMP visible composite, content detection and shared PNG configuration)</label>
 <label><input id="strip" checked type="checkbox"> Strip metadata</label>
 </div>
+<label id="coverFields" hidden><input id="coverCrop" type="checkbox"> Square centre crop · JPEG (off: original dimensions, PNG)</label>
 <div id="comparison" hidden>
 <button id="preview">Preview result</button>
 <div class="row" id="pair" hidden><div>Before<img id="before" alt="Original"></div><div>After<img id="after" alt="Output"></div></div>
@@ -78,14 +79,21 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <label><input type="checkbox" id="choose"> Choose output folder</label>
 <p id="outputHint">Set a default export folder in Settings.</p>
 </div>
-<div id="rpc"><p id="presenceStatus" role="status"></p>
+<div id="rpc">
+<h2>Discord Presence</h2>
+<label><input id="presenceToggle" type="checkbox" role="switch" disabled> Share Resolve activity with Discord</label>
+<p id="presenceStatus" role="status"></p><p id="presenceError" role="alert"></p>
 <label>Discord application ID<input id="app" maxlength="25" placeholder="Use bundled ID"></label>
 <label>Image key<input id="key" maxlength="128" placeholder="Optional"></label>
 <label><input type="checkbox" id="hide" checked> Hide project name</label>
 <div class="row"><button id="save">Save settings</button><button id="reload">Reload settings</button></div>
-<p>Settings are shared with the desktop app. Starting shares Resolve activity with Discord. Stop controls only the worker started here. Closing this tab leaves the server running.</p>
+<p>Settings are shared with the desktop app. Starting shares Resolve activity with Discord. The switch controls the worker started here; a desktop app worker is shown but must be stopped in that app. Closing this tab leaves the server running.</p>
+<h2>Keyboard fix</h2>
+<p>Enabling the fix unloads KDE’s global appmenu module for all applications. Switch off to restore it.</p>
+<label><input id="keyboardToggle" type="checkbox" role="switch" disabled> Enable Resolve keyboard shortcut fix</label>
+<p id="keyboardStatus" role="status"></p><p id="keyboardError" role="alert"></p>
 </div>
-<div class="row"><button class="primary" id="run"></button><button id="secondary"></button></div>
+<div class="row" id="exportActions"><button class="primary" id="run"></button><button id="secondary"></button></div>
 </fieldset><p role="status" id="message"></p>
 </section></main>
 <script>
@@ -105,12 +113,12 @@ const tools={
  resolve:['Resolve Converter','Prepare footage for editing or fix missing audio.','M3 4h18v16H3zM9 8l7 4-7 4z'],
  png:['Image to PNG','Convert images and GIMP projects to PNG.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1'],
  trim:['Trim image','Remove uniform edges and save the first frame as PNG.','M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z'],
- cover:['Extract cover','Save embedded artwork at its original dimensions as PNG.','M3 3h18v18H3zM18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M12 12h.1'],
+ cover:['Cover tools','Extract embedded artwork as PNG or square-crop to JPEG, with a preview.','M3 3h18v18H3zM18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M12 12h.1'],
  square:['Square cover','Centre-crop embedded artwork to a square JPEG.','M3 3h18v18H3zM10 15V8l6-1v7M10 15a2 2 0 1 1-2-2h2'],
- presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
+ presence:['Resolve desktop controls','Discord Presence and the KDE keyboard shortcut fix.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert']],['Images & artwork','#8ed7ff',['image','background','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert']],['Images & artwork','#8ed7ff',['image','background','trim','cover']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -238,7 +246,7 @@ setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
 tools.download_audio=['Downloader audio'];
-const folderKeys=['default','download_audio','png','resolve',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+const folderKeys=['default','download_audio','png','resolve','square',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
 let folders={};
 for(const id of folderKeys){
  const label=document.createElement('label');
@@ -256,7 +264,7 @@ for(const id of folderKeys){
 }
 function outputHint(){
  if(!exporters().includes(current))return;
- const path=folders[current]||folders.default;
+ const path=folders[current==='cover'&&$('coverCrop').checked?'square':current]||folders.default;
  $('outputHint').textContent=path?'Default export folder · '+path:'Use the configured CLI or source folder. Hidden paths prompt on export.'
 }
 async function folderAction(save=false){
@@ -272,6 +280,7 @@ async function folderAction(save=false){
 }
 $('saveFolders').onclick=()=>folderAction(true);
 $('reloadFolders').onclick=()=>folderAction();
+const entryAlias=location.hash.slice(1);
 const states={};let current='home';
 function state(id){return states[id]??={path:'',message:'',busy:false,choose:false}}
 function paint(){
@@ -279,7 +288,7 @@ function paint(){
  $('path').value=s.path;$('choose').checked=s.choose
 }
 function route(){
- let id=location.hash.slice(1);const legacyResolve=id==='resolve';if(legacyResolve){history.replaceState(null,'','#convert');id='convert'};if(id==='png'){ $('imageFormat').value='png';$('pngNative').checked=true;adjust();history.replaceState(null,'','#image');id='image'};if(!Object.hasOwn(tools,id))id='home';
+ let id=location.hash.slice(1);if(id==='keyboard'){history.replaceState(null,'','#presence');id='presence'};const legacyResolve=id==='resolve';if(legacyResolve){history.replaceState(null,'','#convert');id='convert'};if(id==='square'){ $('coverCrop').checked=true;history.replaceState(null,'','#cover');id='cover'};if(id==='png'){ $('imageFormat').value='png';$('pngNative').checked=true;adjust();history.replaceState(null,'','#image');id='image'};if(!Object.hasOwn(tools,id))id='home';
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
@@ -293,17 +302,19 @@ function route(){
   if(legacyResolve){frame.src='/resolve/'}
   frame.hidden=false
  }else if(id!=='home'&&id!=='settings'){
-  $('imageFields').hidden=id!=='image';$('comparison').hidden=!['image','background'].includes(id);$('pair').hidden=true;
+  $('coverFields').hidden=id!=='cover';$('imageFields').hidden=id!=='image';$('comparison').hidden=!['image','background','cover'].includes(id);$('pair').hidden=true;
   const media=exporters().includes(id);$('audioFields').hidden=id!=='audio';
   $('utility').hidden=false;$('heading').textContent=tools[id][0];$('description').textContent=tools[id][1];
   $('files').hidden=!media;$('fuzz').hidden=id!=='trim';$('rpc').hidden=id!=='presence';
+  $('exportActions').hidden=id==='presence';
   $('run').textContent=media?'Queue export':id==='presence'?'Save & start':'Enable fix';
   $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
-  paint();outputHint();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
+  paint();outputHint();if(id==='presence')refresh();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
  }
  window.scrollTo(0,0)
 }
 async function request(id,data,file){
+ if(id==='cover'&&data?.square&&['preview','enqueue','export'].includes(data.action))id='square';
  const res=await fetch('/'+id+(file?'/drop':'/api'),{method:'POST',headers:file?{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)}:{'Content-Type':'application/json'},body:file||JSON.stringify(data)});
  if(!res.ok)throw Error('Request failed ('+res.status+')');
  const result=await res.json();if(result.error)throw Error(result.error);return result
@@ -327,12 +338,32 @@ $('save').onclick=()=>task(async id=>{
  const r=await request(id,{action:'save',id:$('app').value,key:$('key').value,hide:$('hide').checked});
  fillPresence(r);return r.message
 });
-async function refresh(){
- if(current!=='presence'||state('presence').busy)return;
- try{const r=await request('presence',{action:'status'});if(current==='presence'&&!state(current).busy)$('presenceStatus').textContent=r.message}catch{}
+const desktopBusy=new Set();
+function desktopState(id,r){
+ $(id+'Toggle').checked=!!r.running;$(id+'Toggle').disabled=r.controllable===false;
+ $(id+'Status').textContent=r.message
 }
-const fields=['width','height','aspect','strip','quality','imageFormat','pngNative','limit','audioFormat','bitrate','channels','rate','metadata','tolerance'];
+async function refresh(){
+ if(current!=='presence')return;
+ await Promise.all(['presence','keyboard'].map(async id=>{
+  if(desktopBusy.has(id))return;
+  try{desktopState(id,await request(id,{action:'status'}))}
+  catch(e){$(id+'Toggle').disabled=true;$(id+'Status').textContent='State unavailable: '+e.message}
+ }))
+}
+for(const id of ['presence','keyboard'])$(id+'Toggle').onchange=async()=>{
+ const toggle=$(id+'Toggle'),on=toggle.checked;desktopBusy.add(id);toggle.disabled=true;$(id+'Error').textContent='';
+ try{
+  const data={action:id==='presence'?(on?'start':'stop'):(on?'enable':'disable')};
+  if(id==='presence'&&on&&state('presence').dirty)Object.assign(data,{id:$('app').value,key:$('key').value,hide:$('hide').checked});
+  desktopState(id,await request(id,data));
+  if(id==='presence'&&on)fillPresence(await request(id,{action:'settings'}))
+ }catch(e){$(id+'Error').textContent=e.message}
+ finally{desktopBusy.delete(id);await refresh()}
+};
+const fields=['width','height','aspect','strip','quality','imageFormat','pngNative','coverCrop','limit','audioFormat','bitrate','channels','rate','metadata','tolerance'];
 function options(id){
+ if(id==='cover')return {square:$('coverCrop').checked};
  if(id==='image')return {native:$('pngNative').checked,format:$('imageFormat').value,width:$('width').value,height:$('height').value,lock:$('aspect').checked,strip:$('strip').checked,quality:$('quality').value,limit:$('lossy').hidden?'':$('limit').value};
  if(id==='audio')return {track:$('track').value,format:$('audioFormat').value,bitrate:$('bitrate').value,channels:$('channels').value,rate:$('rate').value,metadata:$('metadata').checked};
  return {tolerance:$('tolerance').value}
@@ -371,11 +402,11 @@ async function preferences(load){
  try{
   const settings=Object.fromEntries(fields.map(k=>[k,$(k).type==='checkbox'?$(k).checked:$(k).value]));
   const saved=await request('settings',load?{action:'preferences'}:{action:'preferences',settings});
-  if(load)for(const k of fields)if(k in saved)$(k)[$(k).type==='checkbox'?'checked':'value']=saved[k];
+  if(load)for(const k of fields)if(k in saved&&!(entryAlias==='png'&&['imageFormat','pngNative'].includes(k))&&!(entryAlias==='square'&&k==='coverCrop'))$(k)[$(k).type==='checkbox'?'checked':'value']=saved[k];
   adjust()
  }catch(e){$('message').textContent=e.message}
 }
-for(const k of fields)$(k).onchange=()=>{adjust();preferences(false)};
+for(const k of fields)$(k).onchange=()=>{adjust();outputHint();preferences(false)};
 preferences(true);
 $('path').oninput=e=>{state(current).path=e.target.value;resetPreview()};
 $('choose').onchange=e=>state(current).choose=e.target.checked;

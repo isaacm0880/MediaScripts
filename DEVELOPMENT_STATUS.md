@@ -1,6 +1,6 @@
 ## Tool consolidation follow-up (in progress)
 
-Image to PNG is now an Image Converter option; legacy commands and API remain. PNG uses the existing content-aware/GIMP backend before optional resizing and metadata stripping. Focused dashboard and Resolve tests: 12 passed. FrameConvert also exposes the Resolve preset, including shared CLI profiles; the existing video workflow test passes. Next: cover page and desktop toggles.
+The four UI consolidations are implemented: native PNG in Image Converter, Resolve preset in FrameConvert, combined cover extraction/cropping with previews, and shared desktop controls with actual state polling and errors. Legacy commands, launchers, APIs and folder overrides remain. Focused backend tests: 13 passed, including synthetic conversions, previews, decoding and mocked KDE failure/state checks. Next: installed browser checks, documentation, issue #4 and push. Desktop-owned Discord workers are observed but remain controlled by the desktop app.
 
 # Development status — Phase 7 implemented; final acceptance
 

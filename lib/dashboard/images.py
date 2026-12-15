@@ -76,15 +76,17 @@ def render(tool, path, data, work, report=lambda value: None):
     return target
 
 
+def thumbnail(source):
+    raw = run("magick", str(source) + "[0]", "-auto-orient", "-thumbnail", "900x900>", "png:-")
+    return "data:image/png;base64," + base64.b64encode(raw).decode()
+
+
 def preview(tool, path, data):
-    def thumbnail(source):
-        raw = run("magick", str(source) + "[0]", "-auto-orient", "-thumbnail", "900x900>", "png:-")
-        return "data:image/png;base64," + base64.b64encode(raw).decode()
 
     with tempfile.TemporaryDirectory() as folder:
         out = render(tool, path, data, Path(folder))
         return dict(
-            before=thumbnail(out if data.get("native") and path.suffix.lower() == ".xcf" else path),
+            before=thumbnail(next((Path(folder) / "native").glob("*.png"), path)),
             after=thumbnail(out),
             size=out.stat().st_size,
             dimensions=run("magick", "identify", "-format", "%wx%h", out).decode(),
