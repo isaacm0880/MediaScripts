@@ -2,7 +2,7 @@
 
 import os, subprocess as sp, tempfile
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser = pw.chromium.launch()
@@ -29,6 +29,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     try:
         url = p.stdout.readline().decode().split()[0]
         page.goto(url)
+        registry = page.request.get(url + '/registry.json').json()
+        expected = [m for c in registry['categories'] for m in registry['modules']
+                    if m['navigation'] and m['category'] == c['id']]
+        assert page.locator('a.card').evaluate_all('(cards)=>cards.map(c=>c.hash.slice(1))') == [m['id'] for m in expected]
+        assert page.locator('a.card strong').all_text_contents() == [m['name'] for m in expected]
+        selectors = [m for m in registry['modules'] if m.get('selector')]
+        assert page.locator('#nav option').evaluate_all('(opts)=>opts.map(o=>o.value)') == ['home'] + [m['id'] for m in expected + selectors]
+        page.wait_for_function('document.querySelector("a.card").hasAttribute("data-available")')
+        for old, target in [('png', 'image'), ('square', 'cover'), ('keyboard', 'presence'), ('resolve', 'convert')]:
+            page.goto(url + '/#' + old)
+            page.wait_for_function('(id)=>document.querySelector("#nav").value===id', arg=target)
+            if old == 'resolve':
+                page.frame_locator('#frame-convert').locator('#preset').wait_for()
+                expect(page.frame_locator('#frame-convert').locator('#preset')).to_have_value('resolve')
         for width in [1280, 375]:
             page.set_viewport_size(dict(width=width, height=820))
             for tool in page.locator("#nav option").evaluate_all("(opts)=>opts.map(o=>o.value)"):

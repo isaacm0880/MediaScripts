@@ -1,21 +1,48 @@
-# Development status — Phase 8A verification
+# Development status — Phase 8A complete
 
-Remaining future improvements are now Phase 8, delivered as separate milestones.
-Only Phase 8A is active: central registration foundation, not a backend rewrite.
+Branch `pre`. Remaining future improvements are Phase 8, delivered separately.
+Only Phase 8A (modular-tool foundation) is complete; Phase 8B is not started.
 
-- `a80e2d1`: validated shipped catalogue, stable IDs and shared cheap diagnostics.
-- Integration: registry-generated navigation, workspace page/API/queue adapter,
-  existing route/upload families, legacy aliases and persistent folder keys.
-- Developer guide: `docs/tool-modules.md`; installer backs up/copies new files.
-- Focused checks passed: validation/duplicate IDs/missing dependencies; a disposable
-  added workspace exercised page/API/settings/queue/preset/restart persistence;
-  existing legacy routes and export folder workflows passed (6 tests).
+Milestones:
+- `a80e2d1` — validated shipped catalogue, stable IDs and shared cheap diagnostics.
+- `09bfc90` — registry-generated navigation/routes/folder keys; adapters around
+  existing backends; simple first-party workspace API/queue contract and guide.
+- Final verification checkpoint — installed browser assertions and completion record.
 
-Next: final resource-validation check, installed dashboard browser smoke, byte
-comparison of changed installed files, issue #4 completion update and push.
-No model downloads, real media access or desktop state changes. Phase 8B is not
-started. Enable/disable/install/remove controls, external plugins, non-AI background
-removal, broader presets and visual redesign remain out of scope.
+`lib/dashboard/modules.json` retains existing names, categories, URLs, aliases,
+queue IDs and export-folder keys/order. Invalid definitions, duplicate IDs,
+invalid aliases and missing shipped workspace resources fail clearly at startup.
+`GET /registry.json` exposes prerequisites using existing read-only diagnostics;
+card tooltips report them. Missing prerequisites do not hide tools or download
+anything. This is not runtime inference or hardware verification.
+
+Verification:
+- 6 focused tests passed: registration/validation/missing dependencies, disposable
+  extension contract, legacy routes and existing export-folder workflows.
+- The extension test added only its definition/page/backend to a temporary copy,
+  then verified HTTP API, queue publication, settings, presets/history and restart
+  persistence. Queue fixture processing copied disposable text, not real media.
+- Final resource-validation checks passed after tightening validation.
+- ONE installed dashboard browser smoke passed at 1280px and 375px: exact generated
+  cards/selector names and order, dependency tooltips, old hash entries, audio
+  preview/export/batch/preset/handoff, image export and dependency report.
+- Python compilation, installer syntax and whitespace checks passed.
+- Installed at `~/Custom/Scripts/media-tools`: all 10 changed managed files match
+  source byte for byte, including this status file. Installer preserves config
+  and launchers and now backs up the registry and guide.
+
+No models downloaded, real media collection accessed, desktop controls changed,
+system Python packages modified or full regression repeated. Processing algorithms
+were not rewritten; existing specialized adapters remain. Developer format and
+registration contract: `docs/tool-modules.md`.
+
+Limitations: trusted shipped catalogue only; restart required after source changes.
+No external plugins, hot loading, user enable/disable/install/remove controls,
+non-AI background removal, broader preset redesign or dashboard redesign.
+Suggested Phase 8B: persistent user enable/disable controls while preserving module
+IDs, queued work, history, presets, settings and legacy entry points. Installation
+and external-plugin management need separately scoped later milestones.
+Stop after Phase 8A; no merge into main.
 
 # Development status — four tool consolidations complete
 
