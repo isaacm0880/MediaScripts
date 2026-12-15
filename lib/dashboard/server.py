@@ -222,6 +222,8 @@ def enqueue(tool, data):
         raise ValueError('Select a file.')
     data['path'] = str(path)
     config = {'resolve':'resolve-convert','crop':'video-remove-borders','png':'image-to-png'}.get(tool)
+    if tool == 'image' and data.get('format') == 'png' and data.get('native'):
+        config = 'image-to-png'
     configured = cli_settings(config)['OUT_DIR'] if config else ''
     folder = destination(tool, path, configured, str(path) in uploads, data.get('choose'))
     if folder is None:

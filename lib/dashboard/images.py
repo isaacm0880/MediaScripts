@@ -33,7 +33,19 @@ def render(tool, path, data, work, report=lambda value: None):
     if not (0 <= width <= 16384 and 0 <= height <= 16384 and 1 <= quality <= 100 and limit >= 0):
         raise ValueError("Use dimensions up to 16384, quality 1–100 and a nonnegative size.")
     target = work / (path.stem + "-converted." + ext)
-    cmd = ["magick", str(path) + "[0]", "-auto-orient"]
+    source = path
+    if ext == "png" and data.get("native"):
+        # Reuse the original content-aware converter, including GIMP's visible composite.
+        native = work / "native"
+        native.mkdir()
+        run("bash", Path(__file__).resolve().parents[2] / "bin/image-to-png",
+            "--out-dir", native, "--", path)
+        converted = list(native.glob("*.png"))
+        if converted:
+            source = converted[0]
+        elif run("file", "--brief", "--mime-type", path).strip() != b"image/png":
+            raise ValueError("PNG converter produced no image.")
+    cmd = ["magick", str(source) + "[0]", "-auto-orient"]
     if width or height:
         exact = "!" if width and height and not data["lock"] else ""
         cmd += ["-resize", f"{width or ''}x{height or ''}{exact}"]
@@ -72,7 +84,7 @@ def preview(tool, path, data):
     with tempfile.TemporaryDirectory() as folder:
         out = render(tool, path, data, Path(folder))
         return dict(
-            before=thumbnail(path),
+            before=thumbnail(out if data.get("native") and path.suffix.lower() == ".xcf" else path),
             after=thumbnail(out),
             size=out.stat().st_size,
             dimensions=run("magick", "identify", "-format", "%wx%h", out).decode(),

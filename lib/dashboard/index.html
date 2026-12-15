@@ -51,11 +51,12 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 <div id="zone">Drop a file here</div>
 <div class="row"><input id="path" placeholder="Local file path" aria-label="Local file path"><button id="pick">Browse…</button></div>
 <div id="imageFields" hidden>
-<label>Output <select id="imageFormat"><option>webp</option><option>jpg</option><option>png</option><option>avif</option><option>tiff</option><option>bmp</option><option>gif</option></select></label>
+<label>Output <select id="imageFormat"><option selected>png</option><option>webp</option><option>jpg</option><option>avif</option><option>tiff</option><option>bmp</option><option>gif</option></select></label>
 <div class="row"><label>Width<input id="width" type="number" placeholder="Auto" min="1"></label><label>Height<input id="height" type="number" placeholder="Auto" min="1"></label></div>
 <label><input id="aspect" checked type="checkbox"> Fit inside dimensions with aspect ratio locked</label>
 <div class="row" id="lossy"><label>Quality (1–100)<input type="number" min="1" max="100" id="quality" value="85"></label>
 <label>Maximum KiB<input type="number" id="limit" min="1" placeholder="Optional"></label></div>
+<label id="pngNativeLabel"><input id="pngNative" checked type="checkbox"> Use original PNG converter (GIMP visible composite, content detection and shared PNG configuration)</label>
 <label><input id="strip" checked type="checkbox"> Strip metadata</label>
 </div>
 <div id="comparison" hidden>
@@ -109,7 +110,7 @@ const tools={
  presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -237,7 +238,7 @@ setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
 tools.download_audio=['Downloader audio'];
-const folderKeys=['default','download_audio',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+const folderKeys=['default','download_audio','png',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
 let folders={};
 for(const id of folderKeys){
  const label=document.createElement('label');
@@ -278,7 +279,7 @@ function paint(){
  $('path').value=s.path;$('choose').checked=s.choose
 }
 function route(){
- let id=location.hash.slice(1);if(!Object.hasOwn(tools,id))id='home';
+ let id=location.hash.slice(1);if(id==='png'){ $('imageFormat').value='png';$('pngNative').checked=true;adjust();history.replaceState(null,'','#image');id='image'};if(!Object.hasOwn(tools,id))id='home';
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
@@ -328,13 +329,14 @@ async function refresh(){
  if(current!=='presence'||state('presence').busy)return;
  try{const r=await request('presence',{action:'status'});if(current==='presence'&&!state(current).busy)$('presenceStatus').textContent=r.message}catch{}
 }
-const fields=['width','height','aspect','strip','quality','imageFormat','limit','audioFormat','bitrate','channels','rate','metadata','tolerance'];
+const fields=['width','height','aspect','strip','quality','imageFormat','pngNative','limit','audioFormat','bitrate','channels','rate','metadata','tolerance'];
 function options(id){
- if(id==='image')return {format:$('imageFormat').value,width:$('width').value,height:$('height').value,lock:$('aspect').checked,strip:$('strip').checked,quality:$('quality').value,limit:$('lossy').hidden?'':$('limit').value};
+ if(id==='image')return {native:$('pngNative').checked,format:$('imageFormat').value,width:$('width').value,height:$('height').value,lock:$('aspect').checked,strip:$('strip').checked,quality:$('quality').value,limit:$('lossy').hidden?'':$('limit').value};
  if(id==='audio')return {track:$('track').value,format:$('audioFormat').value,bitrate:$('bitrate').value,channels:$('channels').value,rate:$('rate').value,metadata:$('metadata').checked};
  return {tolerance:$('tolerance').value}
 }
 function adjust(){
+ $('pngNativeLabel').hidden=$('imageFormat').value!=='png';
  $('lossy').hidden=!['jpg','webp','avif'].includes($('imageFormat').value);
  $('pair').hidden=true;
  const fmt=$('audioFormat').value;
