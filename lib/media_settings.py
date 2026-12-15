@@ -67,7 +67,7 @@ def save_settings(settings):
     return presence_defaults()
 
 
-EXPORT_KEYS = ('default', 'downloader', 'download_audio', 'scenepack', 'video', 'studio', 'image', 'background', 'audio', 'crop', 'convert', 'resolve', 'png', 'trim', 'cover', 'square')
+EXPORT_KEYS = ('default', 'ai', 'downloader', 'download_audio', 'scenepack', 'video', 'studio', 'image', 'background', 'audio', 'crop', 'convert', 'resolve', 'png', 'trim', 'cover', 'square')
 
 
 def folders_file():

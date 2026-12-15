@@ -155,6 +155,9 @@ def require(mode):
         if spec["mode"] != mode:
             continue
         path = home() / (key + ".onnx")
+        import ai_models
+        central = ai_models.location(key) / (key + ".onnx")
+        if central.is_file():path=central
         if (
             not path.is_file()
             or path.stat().st_size != spec["bytes"]

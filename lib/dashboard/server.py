@@ -28,12 +28,13 @@ import images
 import scenepack
 import video_tools
 import downloader
+import ai_tools
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
-TOOLS = ('downloader','video','scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
+TOOLS = ('ai','downloader','video','scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -258,6 +259,9 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.tool=="ai" and self.command=="GET":
+            if endpoint:return self.send_error(404)
+            return apps['convert'].Handler.send(self,(HERE/'ai.html').read_bytes())
         if self.tool=="downloader" and self.command=="GET":
             if endpoint:return downloader.serve(self,endpoint)
             return apps['convert'].Handler.send(self,(HERE/'downloader.html').read_bytes())
@@ -302,7 +306,8 @@ class Dashboard(BaseHTTPRequestHandler):
                     setattr(app, attr, None)
                 elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= (30000000 if self.tool=='music' else 1048576):
                     data = json.loads(self.rfile.read(size))
-                    if self.tool=='downloader':result=downloader.dispatch(data,jobs(),apps['convert'].dialog)
+                    if self.tool=='ai':result=ai_tools.api(data,jobs(),apps['convert'].dialog)
+                    elif self.tool=='downloader':result=downloader.dispatch(data,jobs(),apps['convert'].dialog)
                     elif self.tool == 'video':
                         if data['action']=='export':
                             if data.get('confirm') is not True:raise ValueError('Review and confirm the operation first')

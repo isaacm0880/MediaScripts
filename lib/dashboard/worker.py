@@ -19,6 +19,9 @@ def process(tool, data, work):
     def progress(percent):
         emit(dict(percent=percent))
 
+    if tool=='ai':
+        import ai_tools
+        return ai_tools.process(data,work,progress)
     if tool=='video':
         import video_tools
         return video_tools.process(data,work,progress)
