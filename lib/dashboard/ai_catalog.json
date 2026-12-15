@@ -54,7 +54,7 @@
     "name": "RealSR DF2K photography",
     "kind": "upscale",
     "description": "4x RRDB super-resolution; optional final resize to 2x/custom dimensions.",
-    "license": "BSD-3-Clause",
+    "license": "MIT NCNN implementation; BSD-3-Clause original RealSR (see upstream model provenance)",
     "source": "https://github.com/nihui/realsr-ncnn-vulkan",
     "runtime": "realsr-ncnn-vulkan",
     "hardware": "CPU fallback with -g -1; optional Vulkan GPU. Tile limits for RealSR. AMD inference unverified.",
@@ -77,7 +77,7 @@
     "name": "RealSR JPEG restoration",
     "kind": "upscale",
     "description": "4x model trained for compressed photographs.",
-    "license": "BSD-3-Clause",
+    "license": "MIT NCNN implementation; BSD-3-Clause original RealSR (see upstream model provenance)",
     "source": "https://github.com/nihui/realsr-ncnn-vulkan",
     "runtime": "realsr-ncnn-vulkan",
     "hardware": "CPU fallback with -g -1; optional Vulkan GPU. Tile limits for RealSR. AMD inference unverified.",
@@ -218,6 +218,63 @@
         "bytes": 1618,
         "sha256": "b1d3bda200fade097f58fa28ad4b1af5fa8f92e086160c6e6849197e28c82b77",
         "url": "https://huggingface.co/deepghs/ccip_onnx/resolve/eb2acdd29af1703388d3d0c04221add322bc9110/ccip-caformer-5_fp32/model_metrics.onnx"
+      }
+    ]
+  },
+  "demucs-mdx": {
+    "name": "Demucs v3 MDX single model",
+    "kind": "stems",
+    "description": "Local vocals/drums/bass/other separation. Instrumental is the non-vocal sum; not a dedicated dialogue model.",
+    "license": "MIT (Meta model/code)",
+    "source": "https://github.com/facebookresearch/demucs",
+    "runtime": "ai-stems",
+    "hardware": "CPU fallback; approximately 4\u20138 GB RAM. PyTorch CPU isolated runtime is a separate explicit install.",
+    "files": [
+      {
+        "name": "5d2d6c55-db83574e.th",
+        "bytes": 167391595,
+        "sha256": "db83574e05b2308f76e2764819da673f2d16d437b9e619f5fcb72f275fc0e24f",
+        "url": "https://dl.fbaipublicfiles.com/demucs/mdx_final/5d2d6c55-db83574e.th"
+      }
+    ]
+  },
+  "birefnet": {
+    "name": "BiRefNet general FP32 ONNX",
+    "kind": "background",
+    "description": "Optional higher-resolution foreground segmentation. ONNX Community export of the MIT BiRefNet model.",
+    "license": "MIT",
+    "source": "https://huggingface.co/onnx-community/BiRefNet-ONNX",
+    "runtime": "scenes",
+    "hardware": "CPU ONNX Runtime; approximately 4\u20138 GB RAM; 1024px model input.",
+    "files": [
+      {
+        "name": "birefnet.onnx",
+        "bytes": 972666916,
+        "sha256": "58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c",
+        "url": "https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/534d3c82d3bb8b2f0867db6dfbc3a525b8e42f67/onnx/model.onnx"
+      }
+    ]
+  },
+  "esrgan-anime": {
+    "name": "Real-ESRGAN anime 6B (NCNN conversion)",
+    "kind": "upscale",
+    "description": "4x anime-specific RRDB graph, using the compatible data/output NCNN tiled runner. Community ONNX/NCNN conversion provenance is linked; inference verification pending.",
+    "license": "BSD-3-Clause Real-ESRGAN; community conversion model card",
+    "source": "https://huggingface.co/HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN",
+    "runtime": "realsr-ncnn-vulkan",
+    "hardware": "CPU -g -1 or explicit Vulkan; native 4x, resize to 2x/custom.",
+    "files": [
+      {
+        "name": "x4.bin",
+        "bytes": 17871500,
+        "sha256": "6dbcb8f9571a5eeac8ee832b1ebf4cd228e51d10a1ece7bef3b0fcaad38edfa5",
+        "url": "https://huggingface.co/HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN/resolve/02443ff03525ea12857c7d20abeeb84db362ac06/RealESRGAN_x4plus_anime_6B.bin"
+      },
+      {
+        "name": "x4.param",
+        "bytes": 43719,
+        "sha256": "d8a1420b67aeb1287a72b4bc1cac9dc9d89ad825afd2685f20c3676b9b658c7e",
+        "url": "https://huggingface.co/HNoise7676/RealESRGAN_x4plus_anime_6B_NCNN/resolve/02443ff03525ea12857c7d20abeeb84db362ac06/RealESRGAN_x4plus_anime_6B.param"
       }
     ]
   }

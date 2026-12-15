@@ -135,8 +135,8 @@ class Jobs:
                 if not 1 <= len(name) <= 80:
                     raise ValueError("Enter a preset name of 1–80 characters.")
                 options = {k: v for k, v in job["data"].items() if k not in ("path", "choose")}
-                if job["tool"] in ("scenepack","video"):
-                    for key in ("id","plan","revision","confirm","character"):options.pop(key,None)
+                if job["tool"] in ("ai","scenepack","video"):
+                    for key in ("id","plan","revision","confirm","character","task","paths"):options.pop(key,None)
                     if isinstance(options.get("options"),dict):
                         options["options"]={k:v for k,v in options["options"].items() if k not in ("extra","paths")}
                 if job["tool"]=="studio":
@@ -245,6 +245,9 @@ class Jobs:
             if source.parent != work:
                 raise ValueError("Unexpected output location.")
             result["output"] = publish(source, work.parent)
+            if job["tool"]=="ai":
+                import ai_tools
+                ai_tools.published(job["data"],result)
             self.save(
                 job,
                 status="completed",

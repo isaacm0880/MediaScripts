@@ -5,8 +5,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess as sp
-import sys
 import tempfile
 import time
 from urllib.request import Request,urlopen
@@ -55,6 +53,15 @@ def registry():
     return json.loads(path.read_text()) if path.exists() else {}
 
 
+def register(key,value):
+    with (home()/'registry.lock').open('a') as guard:
+        fcntl.flock(guard,fcntl.LOCK_EX)
+        records=registry()
+        if value is None:records.pop(key,None)
+        else:records[key]=value
+        save(home()/'registry.json',records)
+
+
 def valid(path,spec):
     path=Path(path)
     if not path.is_file() or path.stat().st_size!=spec['bytes']:return False
@@ -81,7 +88,7 @@ def adopt(key,path):
     path=Path(path).expanduser().resolve(strict=True)
     if path.is_file():path=path.parent
     if not all(valid(path/f['name'],f) for f in CATALOG[key]['files']):raise ValueError('Existing files do not match the pinned model integrity checks')
-    records=registry();records[key]=dict(path=str(path),owned=False,verified=time.time());save(home()/'registry.json',records)
+    register(key,dict(path=str(path),owned=False,verified=time.time()))
     return dict(message='Verified existing model reused; no files moved or downloaded.')
 
 
@@ -104,6 +111,8 @@ def discover():
 def install(key,confirm,report=lambda p:None):
     if confirm is not True:raise ValueError('Review size/licence and explicitly request installation')
     if key not in CATALOG:raise ValueError('Unknown model')
+    existing=location(key)
+    if key in registry() and all(valid(existing/f['name'],f) for f in CATALOG[key]['files']):return dict(output='',message='Compatible verified model is already registered; no duplicate download.')
     base=root();lock=base/('.'+key+'.lock')
     with lock.open('a') as guard:
         fcntl.flock(guard,fcntl.LOCK_EX)
@@ -132,12 +141,12 @@ def install(key,confirm,report=lambda p:None):
             if not valid(part,spec):
                 part.unlink(missing_ok=True);raise ValueError('Model integrity check failed; no model installed')
             os.link(part,dest);part.unlink();done+=spec['bytes']
-        records=registry();records[key]=dict(path=str(target),owned=True,verified=time.time());save(home()/'registry.json',records)
+        register(key,dict(path=str(target),owned=True,verified=time.time()))
     return dict(output='',message='Model installed and verified. No inference started.')
 
 
 def uninstall(key):
-    records=registry();record=records.get(key);path=location(key)
+    path=location(key)
     with (root()/('.'+key+'.lock')).open('a') as guard:
         fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if path==root()/key and not path.is_symlink() and (path/'.mediascripts-model').is_file() and (path/'.mediascripts-model').read_text()==key:
@@ -146,7 +155,7 @@ def uninstall(key):
             (path/'.mediascripts-model').unlink(missing_ok=True)
             try:path.rmdir()
             except OSError:pass
-        records.pop(key,None);save(home()/'registry.json',records)
+        register(key,None)
     return dict(message='Managed model removed. Adopted external files are preserved.')
 
 

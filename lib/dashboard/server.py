@@ -260,7 +260,7 @@ class Dashboard(BaseHTTPRequestHandler):
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
         if self.tool=="ai" and self.command=="GET":
-            if endpoint:return self.send_error(404)
+            if endpoint:return ai_tools.serve(self,endpoint)
             return apps['convert'].Handler.send(self,(HERE/'ai.html').read_bytes())
         if self.tool=="downloader" and self.command=="GET":
             if endpoint:return downloader.serve(self,endpoint)

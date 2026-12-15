@@ -149,7 +149,7 @@ function jobActions(box,job){
  }
  if(!job.result?.output)return;
  const select=document.createElement('select');select.add(new Option('Send to…',''));
- for(const id of [...exporters(),'music'])select.add(new Option(tools[id][0],id));
+ for(const id of [...exporters(),'music','ai'])select.add(new Option(tools[id][0],id));
  let output=job.result.output;
  if(job.result.files?.length){
   const file=document.createElement('select');

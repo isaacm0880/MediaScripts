@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Explicit runtime setup. No model weights are downloaded by this script.
+set -Eeuo pipefail
+kind=${1:-captions}
+root="${XDG_DATA_HOME:-$HOME/.local/share}/media-tools"
+mkdir -p "$root/ai-bin"
+if [[ $kind == stems ]]; then
+  command -v uv >/dev/null || { echo 'Install uv first.' >&2; exit 1; }
+  envdir="$root/ai-stems"
+  uv venv --python 3.11 --allow-existing "$envdir"
+  uv pip install --python "$envdir/bin/python" torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+  uv pip install --python "$envdir/bin/python" demucs soundfile
+  echo 'CPU stem runtime installed. Model installation remains separate.'
+  exit
+fi
+case "$kind" in
+  captions) repo=https://github.com/ggml-org/whisper.cpp; revision=c331e9ca30b539cb5104150cabd654b6d6cd011c; binary=whisper-cli ;;
+  upscale) repo=https://github.com/nihui/realsr-ncnn-vulkan; revision=b7f890ee2704ccea76c73d9fd4d5b3298dd1beca; binary=realsr-ncnn-vulkan ;;
+  interpolate) repo=https://github.com/nihui/rife-ncnn-vulkan; revision=a7532fc3f9f8f008cd6eecd6f2ffe2a9698e0cf7; binary=rife-ncnn-vulkan ;;
+  *) echo 'Choose captions, upscale, interpolate or stems.' >&2; exit 2 ;;
+esac
+for tool in git cmake; do command -v "$tool" >/dev/null || { echo "Install $tool first." >&2; exit 1; }; done
+stage="$root/ai-build/$kind-$revision"
+mkdir -p "$stage"
+# Sparse checkout excludes model directories, including RIFE's large weight tree.
+if [[ ! -d "$stage/src/.git" ]]; then git clone --filter=blob:none --no-checkout "$repo" "$stage/src"; fi
+git -C "$stage/src" sparse-checkout set src include examples ggml cmake scripts bindings
+git -C "$stage/src" checkout "$revision"
+if [[ $kind == captions ]]; then
+  cmake -S "$stage/src" -B "$stage/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_VULKAN=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
+else
+  git -C "$stage/src" config submodule.src/ncnn.url https://github.com/Tencent/ncnn.git
+  git -C "$stage/src" config submodule.src/libwebp.url https://github.com/webmproject/libwebp.git
+  git -C "$stage/src" submodule update --init --recursive --depth 1 src/ncnn src/libwebp
+  # Reuse the installed Vulkan loader, with isolated headers if distro dev
+  # headers are absent. This enables compiling CPU-capable NCNN without sudo.
+  sdk="$root/ai-sdk/Vulkan-Headers"
+  if [[ ! -f /usr/include/vulkan/vulkan.h && ! -f "$sdk/include/vulkan/vulkan.h" ]]; then
+    mkdir -p "$(dirname "$sdk")"
+    git clone --depth 1 --branch v1.3.268 https://github.com/KhronosGroup/Vulkan-Headers "$sdk"
+  fi
+  args=()
+  if [[ -f "$sdk/include/vulkan/vulkan.h" ]]; then args+=("-DVulkan_INCLUDE_DIR=$sdk/include"); fi
+  loader=$(ldconfig -p | awk '/libvulkan.so.1 .*x86-64/ && !found {print $NF; found=1}')
+  [[ -n $loader ]] && args+=("-DVulkan_LIBRARY=$loader")
+  cmake -S "$stage/src/src" -B "$stage/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "${args[@]}"
+fi
+cmake --build "$stage/build" --target "$binary" --parallel 2
+built=$(find "$stage/build" -type f -name "$binary" -executable -print -quit)
+[[ -n $built ]] || { echo 'Compiled executable not found.' >&2; exit 1; }
+install -m 755 "$built" "$root/ai-bin/$binary.new"
+mv -- "$root/ai-bin/$binary.new" "$root/ai-bin/$binary"
+echo "Installed $root/ai-bin/$binary; no models downloaded. CPU is the application default."
