@@ -3,6 +3,7 @@
 import os, subprocess as sp, tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from browser_helpers import choose_tool
 
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser = pw.chromium.launch()
@@ -46,14 +47,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         for width in [1280, 375]:
             page.set_viewport_size(dict(width=width, height=820))
             for tool in page.locator("#nav option").evaluate_all("(opts)=>opts.map(o=>o.value)"):
-                page.select_option("#nav", tool)
+                choose_tool(page, tool)
                 page.wait_for_timeout(100)
                 assert not page.evaluate("document.documentElement.scrollWidth>innerWidth"), (
                     width,
                     tool,
                 )
         assert not errors, errors
-        page.select_option("#nav", "audio")
+        choose_tool(page, "audio")
         src = tmp + "/tone.wav"
         sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", src], check=True)
         page.fill("#path", src)
@@ -75,7 +76,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         src = tmp + "/sample.png"
         sp.run(["magick", "-size", "350x200", "gradient:blue-white", src], check=True)
         for tool in ["image", "background"] if os.getenv("MEDIA_TEST_AI") else ["image"]:
-            page.select_option("#nav", tool)
+            choose_tool(page, tool)
             page.fill("#path", src)
             page.click("#preview")
             page.wait_for_selector("#pair", timeout=30000)
@@ -86,7 +87,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 timeout=30000,
             )
             print(tool, "ok", flush=True)
-        page.select_option("#nav", "settings")
+        choose_tool(page, "settings")
         page.click("summary")
         page.click("#inspect")
         page.wait_for_selector("#report h2")
@@ -114,13 +115,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         for tool in ('image','music','crop','ai','studio'):
             assert not page.locator('#nav option[value="'+tool+'"]').count()
             assert not page.locator('a.card[href="#'+tool+'"]').count()
-        page.select_option('#nav','queue')
+        choose_tool(page, 'queue')
         for target in page.locator('select[aria-label="Send to tool"]').all():
             for tool in changed:
                 assert not target.locator('option[value="'+tool+'"]').count()
         after=page.request.post(url+'/queue/api',data=dict(action='list'),headers={'Origin':url}).json()
         assert before==after
-        page.select_option('#nav','video')
+        choose_tool(page, 'video')
         expect(page.frame_locator('#frame-video').locator('#framecut')).to_be_hidden()
         expect(page.frame_locator('#frame-video').locator('#resolve')).to_be_hidden()
         direct=page.request.get(url+'/image/')
@@ -144,7 +145,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.reload()
         expect(page.locator('#module-image')).to_be_checked()
         expect(page.locator('#nav option[value="image"]')).to_have_count(1)
-        page.select_option('#nav','video')
+        choose_tool(page, 'video')
         expect(page.frame_locator('#frame-video').locator('#framecut')).to_be_visible()
         expect(page.frame_locator('#frame-video').locator('#resolve')).to_be_visible()
         assert saved_preferences==api(dict(action='preferences'))

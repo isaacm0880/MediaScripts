@@ -1,5 +1,7 @@
 """Disposable artwork, timing and batch enrichment browser acceptance."""
 
+from browser_helpers import choose_tool
+
 import base64
 import hashlib
 import json
@@ -173,7 +175,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
         page.route("**/music/api", fixture)
         page.goto(url)
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         f = page.frame_locator("#frame-music")
         expect(f.locator("#table tr")).to_have_count(3)
         f.locator("#selectMatching").click()

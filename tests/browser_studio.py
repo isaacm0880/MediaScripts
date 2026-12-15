@@ -1,5 +1,7 @@
 """Optional end-to-end checks from the repository root. Requires Playwright Chromium."""
 
+from browser_helpers import choose_tool
+
 import os, subprocess as sp, tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -35,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             for tool in page.locator("#nav option").evaluate_all(
                 "(opts)=>opts.map(o=>o.value)"
             ):
-                page.select_option("#nav", tool)
+                choose_tool(page, tool)
                 page.wait_for_timeout(100)
                 assert not page.evaluate(
                     "document.documentElement.scrollWidth>innerWidth"
@@ -60,7 +62,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             ],
             check=True,
         )
-        page.select_option("#nav", "studio")
+        choose_tool(page, "studio")
         page.set_viewport_size(dict(width=1280, height=900))
         f = page.frame_locator("#frame-studio")
 

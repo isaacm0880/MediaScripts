@@ -225,3 +225,40 @@ Pinned Sherpa tiny snapshot is segment-only; CTranslate2 supplies verified words
 HDR/wide gamut/rotated video and high-bit-depth photos need explicit normalisation;
 interpolation requires CFR. Manual aligned face restoration is not auto detection.
 Stop after Phase 7; no Docker or further roadmap phase started.
+
+## Dashboard and workspace design refresh
+
+Applied the supplied dashboard reference to current `pre`, retaining registry
+navigation, persistent module switches, colour-based background removal and the
+consolidated tools. Added desktop category navigation, breadcrumbs, searchable
+cards, queue status edges and compact mobile navigation. Shared theme tokens and
+workspace controls live in `lib/ui-theme.css`, included by all eight tool pages
+and served by the dashboard and independent converter/crop servers. No processing
+algorithms or saved settings formats changed.
+
+Browser tests now navigate through the sidebar on desktop and selector on mobile.
+The colour-removal fixture uses an explicit transparent overlay because this
+host's ImageMagick made the previous region operation clear the entire image.
+
+Verification for this design change
+
+- 20 focused Python checks passed across dashboard, tool registry, module guards
+  and Resolve web compatibility. Python, inline JavaScript, installer syntax and
+  whitespace checks passed.
+- Ten real-server browser workflows passed using disposable inputs. They cover
+  the new design, dashboard/queue/modules, consolidated tools, colour removal,
+  Video Workbench, Scenepack, Audio Studio, Music Manager artwork/lyrics,
+  Downloader and the AI interface. AI browser checks exercised captions/export
+  with fixtures, without new neural inference or model downloads.
+- The design check covers 320, 390, 800, 859, 860, 1100 and 1440 pixel widths,
+  all eight embedded workspaces and current tool visibility. No initial-page
+  horizontal overflow was found. Loaded complex projects retain existing tests
+  and specialised editing layouts.
+- A disposable installation at `/tmp/media-design-install` passed the design,
+  dashboard and colour-removal browser workflows. All 15 changed installed
+  runtime/documentation files match source. Standalone FrameConvert, Framecut
+  and Resolve launchers served the same CSS with the correct content type.
+- Native KDE/Wayland/Discord acceptance remains manual. The actual installation
+  at `/home/isaac/Custom/Scripts/media-tools` is unavailable in this workspace
+  and has not been updated here. The full processing regression and new model
+  inference were outside this presentation-only verification.

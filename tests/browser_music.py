@@ -1,5 +1,7 @@
 """Disposable-library interactions through the real dashboard."""
 
+from browser_helpers import choose_tool
+
 import json, os, subprocess as sp, tempfile, time
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -79,7 +81,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         scan()
         assert api("list")["total"] == 2
         page.goto(url)
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         f = page.frame_locator("#frame-music")
         expect(f.locator("#table tr")).to_have_count(3)
         f.locator("#selectAll").click()
@@ -223,7 +225,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             time.sleep(0.05)
         assert api("settings").get("desc") is True
         page.reload()
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         expect(f.locator("#sort")).to_have_value("album")
         expect(f.locator("#direction")).to_have_text("↓")
         assert not errors, errors

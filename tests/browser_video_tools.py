@@ -1,5 +1,7 @@
 """Actual queued Workbench exports/previews/presets using disposable footage only."""
 
+from browser_helpers import choose_tool
+
 import hashlib
 import json
 import os
@@ -61,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
     try:
         page.goto(url)
-        page.select_option("#nav", "video")
+        choose_tool(page, "video")
         f = page.frame_locator("#frame-video")
         f.locator("#path").fill(str(source))
         f.locator("#load").click()
@@ -89,7 +91,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         preset = api("list")["presets"]["Small upload"]
         assert "id" not in preset["data"] and "path" not in preset["data"], preset
         page.reload()
-        page.select_option("#nav", "video")
+        choose_tool(page, "video")
         f.locator("#path").fill(str(source))
         f.locator("#operation").select_option("proxy")
         f.locator("#presets").select_option("Small upload")

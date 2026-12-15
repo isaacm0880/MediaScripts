@@ -1,4 +1,6 @@
 """Installed colour-removal workflow at desktop/narrow widths; no AI inference."""
+
+from browser_helpers import choose_tool
 import hashlib
 import json
 import os
@@ -11,8 +13,8 @@ ROOT=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     root=Path(tmp);source=root/'plain.png';folder=root/'exports';folder.mkdir()
     sp.run(['magick','-size','400x200','xc:white','-fill','black','-draw','rectangle 190,0 209,199',
-            '-fill','#2030a0','-draw','rectangle 70,70 129,129','-alpha','set',
-            '-region','20x20+300+80','-channel','A','-evaluate','set','0','+channel','+region',str(source)],check=True)
+            '-fill','#2030a0','-draw','rectangle 70,70 129,129',
+            '(','-size','20x20','xc:none',')','-geometry','+300+80','-compose','Copy','-composite',str(source)],check=True)
     original=hashlib.sha256(source.read_bytes()).digest()
     proc=sp.Popen(['bash',os.getenv('MEDIA_TEST_DASHBOARD',str(ROOT/'bin/media-tools-web'))],stdout=sp.PIPE,stderr=sp.DEVNULL,
                   env=dict(os.environ,HOME=tmp,XDG_CONFIG_HOME=tmp,XDG_STATE_HOME=tmp,BROWSER='true',
@@ -49,7 +51,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert pixel(310,90)[3]==0 and pixel(20,20,'before')[3]==255
         first=export(1);first_bytes=first.read_bytes()
 
-        page.select_option('#nav','background');page.select_option('#bgMethod','ai')
+        choose_tool(page, 'background');page.select_option('#bgMethod','ai')
         expect(page.locator('#colourControls')).to_be_hidden()
         expect(page.locator('#bgModeHelp')).to_contain_text('U²-Net')
         assert page.evaluate("options('background').method")=='ai'
@@ -83,9 +85,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.goto(url+'/#background');expect(page.locator('#disabledTool')).to_be_visible()
         page.locator('#disabledTool a').click();page.check('#module-background')
         expect(page.locator('#module-state-background')).to_contain_text('Enabled for web')
-        page.select_option('#nav','background');expect(page.locator('#bgMethod')).to_have_value('colour')
+        choose_tool(page, 'background');expect(page.locator('#bgMethod')).to_have_value('colour')
         # Shared comparison wrappers still display Image Converter previews correctly.
-        page.select_option('#nav','image');page.fill('#path',str(source));page.click('#preview')
+        choose_tool(page, 'image');page.fill('#path',str(source));page.click('#preview')
         expect(page.locator('#pair')).to_be_visible();expect(page.locator('#message')).to_contain_text('400x200')
         assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
         assert not errors,errors

@@ -1,5 +1,7 @@
 """Disposable organisation/preferences/draft/recovery and enhanced timing acceptance."""
 
+from browser_helpers import choose_tool
+
 import hashlib
 import json
 import os
@@ -76,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
     def enter():
         page.goto(url)
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         expect(f.locator("#table tr")).to_have_count(4)
 
     def narrow():

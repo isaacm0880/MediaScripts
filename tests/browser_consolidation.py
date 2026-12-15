@@ -2,6 +2,8 @@
 
 Does not start real Discord activity or change the desktop's appmenu module.
 """
+
+from browser_helpers import choose_tool
 import json
 import os
 from pathlib import Path
@@ -136,7 +138,7 @@ else: sys.exit(1)
         for width in (1280,375):
             page.set_viewport_size(dict(width=width,height=850))
             for tool in ('image','cover','presence','convert'):
-                page.select_option('#nav',tool)
+                choose_tool(page, tool)
                 page.wait_for_timeout(100)
                 assert not page.evaluate('document.documentElement.scrollWidth>innerWidth'),(width,tool)
                 if tool=='convert':

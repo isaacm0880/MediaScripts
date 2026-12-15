@@ -1,5 +1,7 @@
 """Synthetic footage, real queue and installed/source Scenepack browser controls."""
 
+from browser_helpers import choose_tool
+
 import json
 import os
 from pathlib import Path
@@ -72,7 +74,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
 
     try:
         page.goto(url)
-        page.select_option("#nav", "scenepack")
+        choose_tool(page, "scenepack")
         f = page.frame_locator("#frame-scenepack")
         f.locator("#path").fill(str(video))
         f.locator("#load").click()
@@ -155,7 +157,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             )
         # Persist edits across a full iframe/server-page reload.
         page.reload()
-        page.select_option("#nav", "scenepack")
+        choose_tool(page, "scenepack")
         f.locator("#open").click()
         expect(f.locator("#clips > div")).to_have_count(2)
         for width in (375, 1280):

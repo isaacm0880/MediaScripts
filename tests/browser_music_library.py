@@ -1,5 +1,7 @@
 """Full-library selection, album boundaries and saved views in a disposable server."""
 
+from browser_helpers import choose_tool
+
 import json
 import os
 from pathlib import Path
@@ -76,7 +78,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             time.sleep(0.05)
         assert job["status"] == "completed", job
         page.goto(url)
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         f = page.frame_locator("#frame-music")
         expect(f.locator("#table tr")).to_have_count(201)
         f.locator("#selectMatching").click()
@@ -119,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         expect(f.locator("#activeFilters")).to_contain_text("year: 2026")
         f.locator("#sort").select_option("album")
         page.reload()
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         expect(f.locator("#sort")).to_have_value("album")
         expect(f.locator("#view")).to_have_text("Table")
         expect(f.locator("#activeFilters")).to_contain_text("year: 2026")

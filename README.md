@@ -800,3 +800,21 @@ licences and untested adapters are documented, including HDR/VFR/face restrictio
 [Local AI guide and runtime setup](docs/local-ai.md) ·
 [Phase 7 requirements audit and verification](docs/phase-7-final-audit.md).
 Docker and multi-user hosting remain deferred.
+
+### Dashboard appearance
+
+The dashboard uses a persistent desktop sidebar and category-coloured tool cards.
+On narrow screens the top-bar selector provides the same tool navigation. Search
+matches tool names and descriptions. Press `/` on the dashboard to focus search,
+Enter to open the first result, and Escape to clear it.
+
+The dashboard and all eight embedded workspaces share the neutral charcoal,
+lime-action theme in `lib/ui-theme.css`. FrameConvert, Framecut and the legacy
+Resolve web launcher also serve this stylesheet when launched independently.
+Tool-specific timelines, waveform colours and editing layouts retain their
+existing meaning. No external fonts, scripts or theme services are required.
+Module switches continue to control cards, sidebar links and handoffs. The
+consolidated converter, PNG, cover and desktop controls remain in place.
+
+After updating, run the installer so the HTML, stylesheet and local servers are
+updated together. Restart existing web processes after their jobs finish.

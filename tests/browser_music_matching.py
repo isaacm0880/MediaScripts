@@ -1,5 +1,7 @@
 """Intelligent alignment and explicit acceptance, using synthetic media/providers."""
 
+from browser_helpers import choose_tool
+
 import hashlib
 import json
 import os
@@ -133,7 +135,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert job["status"] == "completed"
         page.route("**/music/api", provider)
         page.goto(url)
-        page.select_option("#nav", "music")
+        choose_tool(page, "music")
         f = page.frame_locator("#frame-music")
         expect(f.locator("#table tr")).to_have_count(4)
         f.locator("#selectMatching").click()
