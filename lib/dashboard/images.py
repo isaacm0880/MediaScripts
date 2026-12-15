@@ -82,7 +82,6 @@ def thumbnail(source):
 
 
 def preview(tool, path, data):
-
     with tempfile.TemporaryDirectory() as folder:
         out = render(tool, path, data, Path(folder))
         return dict(

@@ -1,6 +1,32 @@
-## Tool consolidation follow-up (in progress)
+# Development status — four tool consolidations complete
 
-The four UI consolidations are implemented: native PNG in Image Converter, Resolve preset in FrameConvert, combined cover extraction/cropping with previews, and shared desktop controls with actual state polling and errors. Legacy commands, launchers, APIs and folder overrides remain. Focused backend tests: 13 passed, including synthetic conversions, previews, decoding and mocked KDE failure/state checks. Next: installed browser checks, documentation, issue #4 and push. Desktop-owned Discord workers are observed but remain controlled by the desktop app.
+Branch `pre`; work limited to the four requested consolidations. Milestones:
+- `3d1be39` — original PNG backend integrated with Image Converter.
+- `e1c8bce` — full Resolve preset in FrameConvert (also standalone).
+- `7501ceb` — combined cover previews and desktop state switches.
+- Final compatibility/documentation checkpoint includes legacy PNG folder/default behaviour and browser verification.
+
+Existing CLI commands, KDE launchers, Dolphin actions, APIs, saved job presets
+and shared configuration remain. Old web entries open the consolidated pages.
+Native PNG and square-cover exports retain their old folder overrides.
+
+Verification: 13 focused backend tests passed; subsequent targeted checks passed
+for the final PNG folder compatibility and external Presence ownership cases.
+Installed focused browser checks and final dashboard smoke passed at desktop
+and narrow widths using disposable generated media. Synthetic video exports
+were decoded; PNG/cover dimensions checked. KDE actions/state/failures used an
+offline D-Bus fixture and process tests used mocks; no real desktop toggles or
+Discord activity were started. Full regression was not repeated for this scope.
+Installation: `~/Custom/Scripts/media-tools`; changed managed files verified
+byte for byte against source. Installer preserves configuration and existing
+launchers; no installer format change was needed.
+
+Manual acceptance remains: actual KDE appmenu/Wayland interaction, Discord
+connectivity, GIMP 3 layered XCF composite and Resolve import. An external
+desktop-owned Presence worker is shown as running but must be stopped in the
+desktop app before the dashboard takes control. Cover cropping remains centred.
+No real collection accessed. Modular architecture, non-AI background removal,
+broad preset redesign, Docker and multi-user hosting remain deferred. Stop here.
 
 # Development status — Phase 7 implemented; final acceptance
 

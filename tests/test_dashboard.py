@@ -89,6 +89,21 @@ class Dashboard(unittest.TestCase):
         r=self.api('/image/api',action='preview',path=str(disguised),format='png',native=True,
                    width=70,height=55,lock=True,strip=False,quality=85)
         self.assertEqual(r['dimensions'],'70x55')
+        initial=self.api('/settings/api',action='load')['folders']
+        png_folder=self.folder/'native-png-exports'
+        png_folder.mkdir()
+        try:
+            self.api('/settings/api',action='save',folders=dict(initial,png=str(png_folder)))
+            job=self.api('/image/api',action='enqueue',path=str(disguised),format='png',native=True,
+                         width=70,height=55,lock=True,strip=False,quality=85)['job']
+            for _ in range(100):
+                time.sleep(.1)
+                result=self.api('/convert/status/'+job)['result']
+                if result:
+                    break
+            self.assertEqual(Path(result['output']).parent,png_folder)
+        finally:
+            self.api('/settings/api',action='save',folders=initial)
         # Select Resolve through the general endpoint and general conversion through the old one.
         for route,preset,extension in [('convert','resolve','.mov'),('resolve','general','.mp4')]:
             job=self.api('/'+route+'/api',action='convert',preset=preset,path=str(self.clip),
@@ -243,3 +258,9 @@ class DesktopControls(unittest.TestCase):
             self.assertIn('--image-key=logo',launch.call_args.args[0])
             dashboard.desktop('presence',dict(action='stop'))
             worker.terminate.assert_called_once()
+        with patch.object(dashboard,'external_presence',return_value=True), \
+                patch.object(dashboard.sp,'Popen') as launch:
+            status=dashboard.desktop('presence',dict(action='start'))
+            self.assertTrue(status['running'])
+            self.assertFalse(status['controllable'])
+            launch.assert_not_called()

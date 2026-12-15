@@ -286,7 +286,9 @@ VA-API presets require a compatible GPU and driver.
 Start **Resolve Converter Web** from KDE's Media Tools menu or run
 `bin/resolve-convert-web`. The existing `resolve-convert` terminal tool and
 Dolphin action remain available. This browser version processes one video
-at a time and shares the local server and file picker with FrameConvert.
+at a time and opens FrameConvert with the **DaVinci Resolve** preset selected.
+The preset selector switches between general conversion and all existing
+Resolve settings, including shared CLI profiles.
 
 - For missing sound, start with MOV, Keep original video and PCM 16-bit
   at 48 kHz. Select Stereo to downmix surround audio.
@@ -309,16 +311,22 @@ MediaScripts to return home. Switching tools keeps open video forms and
 progress in the current tab. Refreshing the page clears the forms.
 Keep the terminal open and press Ctrl+C after exports finish to stop the server.
 
-- **Video** — Framecut, FrameConvert and Resolve Converter share the dashboard.
-  Their separate launchers still work.
-- **Images & artwork** — convert or trim the first image frame to PNG with
-  ImageMagick, or extract an embedded cover as PNG or a centred square JPEG
-  with FFmpeg. Browse, drop or enter one file path. Existing files are kept.
-- **Resolve utilities** — start or stop a dashboard-owned Discord Presence
-  process. The project name is hidden by default. The keyboard fix toggles
-  KDE's appmenu module for the desktop session and affects all applications.
-  Use Disable fix to restore the module. These tools require the same local
-  services as the standalone versions.
+- **Video** — Framecut and FrameConvert share the dashboard. FrameConvert has
+  a visible **DaVinci Resolve** preset. Separate launchers still work; the
+  Resolve launcher opens that preset.
+- **Images & artwork** — Image Converter offers PNG first, with the original
+  content-aware converter for GIMP visible composites and specialised image
+  decoders. Resizing, compression and metadata controls remain available.
+  **Cover tools** extracts embedded artwork at original dimensions as PNG,
+  or optionally centre-crops it to square JPEG. Preview the original and result
+  before exporting. Browse, drop or enter one file path. Existing files are kept.
+- **Resolve utilities** — one **Resolve desktop controls** page has separate
+  labelled Discord Presence and Keyboard fix switches, polled from worker
+  and KDE appmenu state. Action errors appear beside each switch; unavailable
+  state disables the switch. The saved Discord application ID, image key and
+  visibility settings remain shared with the desktop app. Keyboard fix affects
+  all applications in the desktop session; switching off restores appmenu.
+  These tools require the same local services as their standalone versions.
 
 The dashboard binds to 127.0.0.1 on a random port. It requires no Python
 packages beyond the standard library. Install FFmpeg, ImageMagick and KDialog
@@ -343,8 +351,25 @@ They leave the files intact. Web form overrides apply to the current session.
   a **Resolve CLI** mode under Settings. These modes use the CLI's noninteractive
   rules and show a busy indicator. Select MKV in the config if copying a stream
   incompatible with MOV.
-- Image to PNG uses the installed CLI, including its GIMP and output settings.
+- The **Use original PNG converter** option in Image Converter uses the
+  installed CLI, including its GIMP and output settings.
   Selecting an export directory overrides a configured location for that job.
+
+Old `#png`, `#resolve`, `#square` and `#keyboard` dashboard links open the
+consolidated workflows. Utility paths such as `/png/` and `/square/` redirect
+to their dashboard entries; `/resolve/` serves FrameConvert with Resolve
+selected. Existing APIs, CLI commands, KDE launchers, Dolphin actions, saved
+job presets and per-tool folder overrides remain available. Square exports
+retain the old Square cover folder override. Native PNG conversion retains
+the Image to PNG folder override; the standard Image Converter override
+applies to other conversions.
+
+Focused verification uses disposable generated media and offline desktop
+fixtures (`python -m unittest tests.test_dashboard tests.test_resolve_web` and
+`tests/browser_consolidation.py` with Playwright). Tests cover conversion,
+cover previews, settings, errors and responsive layouts. Actual KDE appmenu
+changes, Discord connectivity and a real GIMP 3 XCF composite still require
+manual acceptance; automated tests do not alter the desktop or real media.
 
 ### Default export folders
 
