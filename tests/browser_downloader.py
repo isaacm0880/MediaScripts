@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess as sp
 import tempfile
 import threading
-import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from urllib.request import Request,urlopen
@@ -30,15 +29,18 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         assert 'error' not in value,value
         return value
     try:
+        api('presets',operation='save',name='Custom PCM',options={'maxConcurrent':1,'workflow':[{'tool':'resolve','options':{'audio':'pcm_s24le'}}]})
         page.goto(url+'/#downloader');frame=page.frame_locator('#frame-downloader')
         expect(frame.locator('#status')).to_have_text('Ready.')
         frame.locator('[data-tab=settings]').click();frame.locator('#videoFolder').fill(str(out));frame.locator('#audioFolder').fill(str(out));frame.locator('#option-maxConcurrent').fill('1');frame.locator('#saveSettings').click();expect(frame.locator('#status')).to_have_text('Ready.')
         assert api('settings')['maxConcurrent']==1
         assert api('load',tool='settings')['folders']['downloader']==str(out)
-        frame.locator('[data-tab=new]').click();frame.locator('#auto').uncheck();page.evaluate('navigator.clipboard.writeText('+json.dumps(origin+'/fixture.mp4')+')');frame.locator('#paste').click();expect(frame.locator('#urls')).to_have_value(origin+'/fixture.mp4');frame.locator('#analyse').click()
+        frame.locator('[data-tab=new]').click();frame.locator('#presets').select_option('Custom PCM');frame.locator('#loadPreset').click();expect(frame.locator('#workflow')).to_have_value('custom');
+        inner=page.locator('#frame-downloader').element_handle().content_frame();assert inner.evaluate('options().workflow')[0]['options']['audio']=='pcm_s24le'
+        frame.get_by_text('Advanced · streams, extras and processing').click();frame.locator('#workflow').select_option('');frame.locator('#auto').uncheck();page.evaluate('navigator.clipboard.writeText('+json.dumps(origin+'/fixture.mp4')+')');frame.locator('#paste').click();expect(frame.locator('#urls')).to_have_value(origin+'/fixture.mp4');frame.locator('#analyse').click()
         expect(frame.locator('#entries .title')).to_have_text('fixture',timeout=30000)
         frame.get_by_role('button',name='Formats & chapters').click();expect(frame.locator('#formats tr')).to_have_count(2)
-        frame.locator('#preview').click();expect(frame.locator('#previewText')).to_contain_text('Original streams will be copied')
+        frame.locator('#preview').click();expect(frame.locator('#previewText')).to_contain_text('Original streams will be copied');expect(frame.locator('#previewText')).to_contain_text('.mkv')
         frame.locator('#download').click();expect(frame.locator('#queue')).to_be_visible()
         for _ in range(150):
             jobs=api('jobs')['jobs'];downloads=[j for j in jobs if j['data']['action']=='download']

@@ -383,7 +383,7 @@ def dispatch(data,manager,pick):
                 except ValueError:pass
             else:value['title']='Analyse links' if job['data']['action']=='analyse' else 'Update isolated yt-dlp'
             hours=settings()['removeCompletedHours']
-            if hours and job['status']=='completed' and time.time()-job.get('created',0)>hours*3600:value['hideFromQueue']=True
+            if hours and job['status']=='completed' and time.time()-job.get('completed',job.get('started',job.get('created',0))+job.get('elapsed',0))>hours*3600:value['hideFromQueue']=True
             values.append(value)
         return dict(jobs=values)
     if action=='pick':return dict(path=pick('--getexistingdirectory',Path.home()))

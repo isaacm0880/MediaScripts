@@ -84,8 +84,13 @@ def preview(info,o):
     if encode:warnings.append('Re-encoding is required for the requested conversion, audio settings or frame-accurate time range.')
     else:warnings.append('Original streams will be copied or remuxed; no quality conversion requested.')
     if o['preserveHDR'] and encode and any(f.get('dynamic_range') not in (None,'SDR') for f in chosen):raise ValueError('HDR preservation cannot be guaranteed during conversion; download original streams or explicitly disable Preserve HDR')
+    if o['mode']=='audio' and o['audioFormat'] in ('wav','aac'):
+        if o['embedThumbnail']:raise ValueError('Embedded artwork is not supported in WAV/raw AAC by this pipeline; save the thumbnail sidecar instead')
+        if o['metadata'] or o['embedChapters']:warnings.append('WAV/raw AAC support limited metadata and chapters; use FLAC, MP3 or M4A for richer tags.')
     if o['mode']!='audio' and o['container']=='webm' and any(codec(f.get('vcodec')) not in ('none','vp8','vp9','av1') or codec(f.get('acodec')) not in ('none','opus','vorbis') for f in chosen):
         if not o['convert']:raise ValueError('WebM requires VP8/VP9/AV1 and Opus/Vorbis; select compatible formats or enable conversion')
     sizes=[f.get('filesize') or f.get('filesize_approx') or 0 for f in chosen]
     if o['splitChapters'] or o['chapters']:warnings.append('Chapter selection/splitting is applied after the full media download.')
-    return dict(filename=filename(info,o,bool(info.get('playlist'))),format='+'.join(str(f['format_id']) for f in chosen),formats=chosen,estimatedBytes=sum(sizes) if all(sizes) else None,reencode=encode,explanation=warnings)
+    stem=filename(info,o,bool(info.get('playlist')))
+    extension=o['audioFormat'] if o['mode']=='audio' and o['audioFormat']!='original' else (('mkv' if len(chosen)>1 else chosen[0].get('ext','media')) if o['container']=='original' or o['mode']=='audio' else o['container'])
+    return dict(filename=stem,filePreview=stem+'/'+stem.rsplit('/',1)[-1]+'.'+extension,format='+'.join(str(f['format_id']) for f in chosen),formats=chosen,estimatedBytes=sum(sizes) if all(sizes) else None,reencode=encode,explanation=warnings)

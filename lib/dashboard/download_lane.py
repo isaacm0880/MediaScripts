@@ -73,7 +73,7 @@ class Lane:
                 if job['data']['action']=='download':
                     recovered=recover_publication(job['data']['id'])
                     if recovered:
-                        p.save(job,status='completed',result=recovered,percent=100,stage='completed',elapsed=0)
+                        p.save(job,status='completed',result=recovered,completed=time.time(),percent=100,stage='completed',elapsed=0)
                         shutil.rmtree(work,ignore_errors=True);return
                 from download_runtime import python
                 command=[python(),str(Path(__file__).with_name('download_runtime.py')),str(work)]
@@ -109,7 +109,7 @@ class Lane:
                     from download_transfer import published
                     result['output']=publish_download(source,folder,job['data']['id'])
                     published(job['data']['id'],result['output'],result.get('files',[]))
-                p.save(job,status='completed',result=result,percent=100,stage='completed',elapsed=time.time()-job['started'])
+                p.save(job,status='completed',result=result,completed=time.time(),percent=100,stage='completed',elapsed=time.time()-job['started'])
             shutil.rmtree(work,ignore_errors=True)
         except Exception as exc:
             with p.lock:

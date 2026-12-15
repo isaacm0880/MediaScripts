@@ -28,6 +28,14 @@ class Foundations(unittest.TestCase):
         with self.assertRaises(ValueError):d.clean_options({'template':'{title.__class__}'})
         with self.assertRaises(ValueError):d.clean_options({'exactFormats':['v/a']})
         with self.assertRaises(ValueError):formats.preview(info,{**opts,'exactFormats':['gone']})
+        import time
+        from unittest.mock import Mock
+        d.settings({'removeCompletedHours':1})
+        manager=Mock();record=dict(id='fixture',tool='downloader',status='completed',data={'action':'analyse'},created=1,elapsed=0,completed=time.time());manager.all.return_value=[record]
+        self.assertFalse(d.dispatch({'action':'jobs'},manager,None)['jobs'][0].get('hideFromQueue',False))
+        record['completed']=time.time()-7200
+        self.assertTrue(d.dispatch({'action':'jobs'},manager,None)['jobs'][0]['hideFromQueue'])
+
     def test_actual_http_and_redirect_guard(self):
         class H(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -52,7 +60,6 @@ class Foundations(unittest.TestCase):
         value=d.public_info(dict(id='x',title='Fixture',url='https://example.com/?token=hidden',webpage_url='https://example.com/?token=hidden',http_headers={'Authorization':'hidden'},formats=[{'format_id':'v','url':'https://example.com/secret','http_headers':{'Authorization':'hidden'}}]))
         self.assertNotIn('hidden',json.dumps(value));self.assertNotIn('http_headers',json.dumps(value))
 
-if __name__=='__main__':unittest.main()
 
 class Transfers(unittest.TestCase):
     def setUp(self):
@@ -87,6 +94,22 @@ class Transfers(unittest.TestCase):
             if job['status'] in states:return job
             time.sleep(.03)
         self.fail(job)
+    def test_audio_format_matrix_and_stream_copy(self):
+        import subprocess as sp
+        import download_transfer as transfer
+        key=d.start_analysis(self.origin+'/fixture.mp4');analysis=self.root/'analysis';analysis.mkdir();d.analyse({'id':key},analysis,lambda p:None)
+        item=d.api(dict(action='entries',id=key))['entries'][0]
+        expected={'original':'aac','mp3':'mp3','wav':'pcm_s16le','aac':'aac','m4a':'aac','opus':'opus'}
+        for extension,codec in expected.items():
+            work=self.root/extension;work.mkdir()
+            options=dict(mode='audio',audioFormat=extension)
+            if extension=='opus':options.update(audioBitrate=96,sampleRate=48000,channels=1)
+            task=transfer.create(item['id'],options,self.root);result=transfer.process(dict(action='download',id=task),work,lambda p:None);path=Path(result['output'])/result['files'][0];data=transfer.probe(path)
+            self.assertEqual(data['streams'][0]['codec_name'],codec)
+            if extension in ('original','m4a'):
+                def audiohash(p):return sp.check_output(['ffmpeg','-v','error','-i',str(p),'-map','0:a:0','-c','copy','-f','hash','-'])
+                self.assertEqual(audiohash(path),audiohash(self.root/'fixture.mp4'))
+            if extension=='opus':self.assertEqual(data['streams'][0]['sample_rate'],'48000');self.assertEqual(data['streams'][0]['channels'],1)
     def test_shared_lane_publication_archive_and_recovery(self):
         import download_transfer as transfer
         from jobs import Jobs
@@ -108,6 +131,29 @@ class Transfers(unittest.TestCase):
         first=next(target.glob('*.mkv'))
         with first.open('ab') as f:f.write(b'changed')
         with self.assertRaisesRegex(ValueError,'modified'):recover_publication(task)
+    def test_interrupted_queue_retains_checkpoint_and_scoped_music_transfer(self):
+        import download_transfer as transfer
+        from jobs import Jobs
+        import time
+        jobs=Jobs(self.root/'queue')
+        try:
+            key=d.start_analysis(self.origin+'/fixture.mp4');work=self.root/'analysis';work.mkdir();d.analyse({'id':key},work,lambda p:None)
+            item=d.api(dict(action='entries',id=key))['entries'][0]
+            task=transfer.create(item['id'],dict(mode='audio',audioFormat='flac',rateLimit=4000,postMusic=True),self.root)
+            job=jobs.submit('downloader',dict(action='download',id=task),self.root)['job']
+            for _ in range(250):
+                if jobs.get(job).get('stage')=='downloading':break
+                time.sleep(.02)
+            jobs.close();jobs=None
+            self.assertTrue(list(self.root.glob('.media-tools-*/transfer/*.part')))
+            jobs=Jobs(self.root/'queue');self.assertEqual(jobs.get(job)['status'],'interrupted')
+            record=d.get('tasks',task);record['options']['rateLimit']=0;d.put('tasks',task,record)
+            jobs.action(dict(action='retry',id=job));done=self.wait(jobs,job,('completed','failed'));self.assertEqual(done['status'],'completed',done)
+            import music
+            with music.db() as c:roots=[r[0] for r in c.execute('SELECT path FROM roots')]
+            self.assertEqual(roots,[done['result']['output']])
+        finally:
+            if jobs:jobs.close()
     def test_cancel_pause_retry_checkpoints(self):
         import download_transfer as transfer
         from jobs import Jobs
@@ -136,7 +182,9 @@ class Transfers(unittest.TestCase):
 class Advanced(Transfers):
     # Inherit the disposable HTTP/media setup; test methods below exercise
     # offline extractor metadata while the actual transfer/FFmpeg are unmocked.
+    test_audio_format_matrix_and_stream_copy=None
     test_real_analysis_transfer_and_audio=None
+    test_interrupted_queue_retains_checkpoint_and_scoped_music_transfer=None
     test_cancel_pause_retry_checkpoints=None
     test_shared_lane_publication_archive_and_recovery=None
     def fixture(self):
@@ -173,6 +221,22 @@ class Advanced(Transfers):
             task=transfer.create(item['id'],dict(chapters=[1],splitChapters=True),self.root);chap=self.root/'chapter';chap.mkdir()
             result=transfer.process(dict(action='download',id=task),chap,lambda p:None);check=transfer.probe(next(Path(result['output']).glob('*.mkv')))
             self.assertAlmostEqual(float(check['format']['duration']),1,delta=.15)
+    def test_framecut_and_workbench_workflows(self):
+        import subprocess as sp
+        import download_transfer as transfer
+        letter=self.root/'letter.mp4'
+        sp.run(['ffmpeg','-v','error','-i',str(self.root/'fixture.mp4'),'-vf','pad=160:120:0:14:black','-c:v','libx264','-c:a','copy',str(letter)],check=True)
+        key=d.start_analysis(self.origin+'/letter.mp4');analysis=self.root/'analysis';analysis.mkdir();d.analyse({'id':key},analysis,lambda p:None)
+        item=d.api(dict(action='entries',id=key))['entries'][0]
+        for name,workflow in [('crop',[dict(tool='crop'),dict(tool='resolve')]),('proxy',[dict(tool='video',options={'operation':'proxy'})])]:
+            work=self.root/name;work.mkdir();task=transfer.create(item['id'],dict(workflow=workflow),self.root)
+            result=transfer.process(dict(action='download',id=task),work,lambda p:None);output=Path(result['output'])
+            if name=='crop':
+                check=transfer.probe(next(output.glob('*.mov')));self.assertLess(next(s['height'] for s in check['streams'] if s['codec_type']=='video'),120)
+            else:
+                proxies=[p for p in output.glob('*.mkv') if p.name not in [output.name+'.mkv']]
+                self.assertEqual(len(proxies),1)
+                check=transfer.probe(proxies[0]);self.assertEqual(next(s['avg_frame_rate'] for s in check['streams'] if s['codec_type']=='video'),'30/1')
     def test_workflow_and_all_audio_streams_preserved(self):
         import subprocess as sp
         import download_transfer as transfer
@@ -215,3 +279,5 @@ class Playlists(Foundations):
         # Re-analysis does not duplicate earlier entries.
         with patch('download_security.addresses',return_value=[]),patch('download_security.guarded_ydl',factory):d.analyse(dict(id=key),self.root,lambda p:None)
         self.assertEqual(d.api(dict(action='entries',id=key))['total'],125)
+
+if __name__=='__main__':unittest.main()
