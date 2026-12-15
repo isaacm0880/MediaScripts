@@ -1,5 +1,4 @@
 """Optional isolated yt-dlp runtime; system packages are never modified."""
-import importlib.util
 import json
 import os
 from pathlib import Path

@@ -6,6 +6,7 @@ A collection of Bash tools designed for KDE Plasma 6 on CachyOS/Arch Linux. Use 
 
 | Tool | Purpose | Typical output |
 | --- | --- | --- |
+| `media-downloader` | Local yt-dlp Downloader workspace with persistent queue, format review and workflows | Video/audio bundles |
 | `media-tools-web` | Local dashboard with queue, batch presets, audio and image tools | Video, audio or images |
 | `framecut` | Preview and crop videos in a local browser | Cropped video |
 | `frameconvert` | Convert video with selected or all audio tracks | MP4, MOV, MKV, WebM or AVI |
@@ -667,3 +668,21 @@ browser scripts passed. Real local model tests were separately enabled and
 passed with permitted fixtures; the installed optional-runtime queue path also
 passed. See [the final audit](docs/phase-5-final-audit.md) for limits and manual
 Resolve/GPU/storage/model-quality checks. No real collection was tested.
+
+## Media Downloader (Phase 6)
+
+The dashboard includes **New Download, Queue, History and Settings** views. Paste
+or drop links, review playlists/formats, select original streams or audio outputs,
+and queue resumable downloads. Completed bundles support tool handoffs, Framecut
+→ Resolve PCM workflows and optional scoped Music Manager indexing. Settings and
+credentials use the existing local architecture; no Docker/AI hosting is involved.
+
+Use the dedicated KDE **Media Downloader** launcher or `bin/media-downloader`.
+Install `yt-dlp` with your package manager, or run
+`bin/media-tools-setup-downloader` (requires uv) for an isolated, independently
+updatable runtime. FFmpeg/ffprobe are required; aria2c and desktop-keyring support
+are optional. System-managed Python packages and existing configuration survive
+installation and updates.
+
+[Downloader guide and Parabolic comparison](docs/downloader.md) ·
+[Phase 6 verification and limitations](docs/phase-6-final-audit.md).

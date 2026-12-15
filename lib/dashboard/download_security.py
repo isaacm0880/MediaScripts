@@ -1,14 +1,11 @@
 """Downloader URL guards, redacted diagnostics and opt-in desktop-secret storage."""
 
-import hashlib
 import http.client
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import socket
-import time
 from urllib.parse import urlsplit,urlunsplit
 
 SENSITIVE=re.compile(r'(?i)(password|passwd|secret|token|cookie|authorization|signature|api.?key|session|credential)')
@@ -135,13 +132,15 @@ def secret_backend():
     try:
         import keyring
         backend=keyring.get_keyring()
-        name=(type(backend).__module__+'.'+type(backend).__name__).lower()
-        if any(word in name for word in ('plaintext','fail','null','chainer')):
-            # Chainer can select plaintext third-party backends: require an
-            # explicit secure desktop backend rather than guessing.
-            raise ValueError('Select a secure Secret Service/KWallet keyring backend first')
-        if not any(word in name for word in ('secretservice','kwallet','libsecret')):raise ValueError('A secure desktop keyring is required for credentials')
-        return keyring
+        def secure(candidate):
+            name=(type(candidate).__module__+'.'+type(candidate).__name__).lower()
+            return any(word in name for word in ('secretservice','kwallet','libsecret')) and not any(word in name for word in ('plaintext','fail','null','chainer'))
+        if secure(backend):return backend
+        # Select only a secure desktop backend inside a default Chainer. Never
+        # delegate writes to a Chainer that could choose a plaintext backend.
+        for candidate in getattr(backend,'backends',[]):
+            if secure(candidate) and candidate.priority>0:return candidate
+        raise ValueError('A secure Secret Service/KWallet backend is required; plaintext fallback is disabled')
     except ImportError:raise ValueError('Install python-keyring with Secret Service/KWallet support to save credentials') from None
 
 

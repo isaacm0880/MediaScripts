@@ -1,7 +1,6 @@
 """Persistent Downloader metadata/tasks/settings; raw credentials never enter browser/history."""
 
 import copy
-import hashlib
 import importlib.util
 import json
 import os
@@ -98,12 +97,14 @@ def settings(values=None):
     return options
 
 
-def source(value,credential=None):
-    url=security.check_url(value);key=uuid.uuid4().hex
+def source(value,credential=None,resolve=True,connection=None):
+    url=security.check_url(value,resolve=resolve);key=uuid.uuid4().hex
     secret=any(security.SENSITIVE.search(name) or name.lower() in ('sig','lsig','hmac','key') for name,_ in parse_qsl(urlsplit(url).query))
     if secret:security.put_secret('url:'+key,dict(url=url))
     record=dict(id=key,display=security.display_url(url),url=None if secret else url,secret=secret,credential=credential)
-    with db() as c:c.execute('INSERT INTO sources VALUES (?,?)',(key,json.dumps(record)))
+    if connection is None:
+        with db() as c:c.execute('INSERT INTO sources VALUES (?,?)',(key,json.dumps(record)))
+    else:connection.execute('INSERT INTO sources VALUES (?,?)',(key,json.dumps(record)))
     return key
 
 
@@ -219,11 +220,11 @@ def analyse(d,work,report):
                         key=uuid.uuid4().hex;unavailable=dict(id=key,title=str(item.get('title') or 'Unsupported playlist entry'),position=position,unavailable=True,playlist=title)
                         with db() as c:c.execute('INSERT INTO entries VALUES (?,?,?,?)',(key,d['id'],position,json.dumps(unavailable)))
                         completed+=1;continue
-                source_id=analysis['source'] if info is item else source(url,record.get('credential'))
+                source_id=analysis['source'] if info is item else source(url,record.get('credential'),resolve=False)
                 normalized={**public_info(item), 'id':key,'source':source_id,'ieKey':item.get('ie_key'),'position':item.get('playlist_index') or position,'playlist':title if info is not item else '', 'ready':bool(item.get('formats'))}
                 normalized['mediaId']=str(item.get('id') or key)
                 normalized['id']=key
-                normalized['thumbnail']=thumbnail(ydl,item)
+                normalized['thumbnail']=thumbnail(ydl,item) if completed<50 else None
                 with db() as c:c.execute('INSERT INTO entries VALUES (?,?,?,?)',(key,d['id'],int(normalized['position']),json.dumps(normalized)))
                 completed+=1
                 if completed%20==0:report(dict(stage='analysing',entries=completed))
@@ -350,7 +351,7 @@ def dispatch(data,manager,pick):
         options=clean_options(data.get('options',{}),settings())
         folder=data.get('folder') or load_folders()['download_audio' if options['mode']=='audio' else 'downloader'] or load_folders()['default']
         if not folder:raise ValueError('Choose a download folder or set a default in Settings')
-        folder=check_folder(folder)
+        folder=str(Path(check_folder(folder)).resolve())
         # Entire matching playlist selections are resolved server-side, beyond displayed pages.
         ids=data.get('ids',[])
         if data.get('analysis') and data.get('all'):
@@ -365,12 +366,11 @@ def dispatch(data,manager,pick):
                 pair=list(map(int,part.split('-')));a=pair[0];b=pair[-1]
                 if a<1 or b<a or b-a>100000:raise ValueError('Invalid playlist range')
                 positions.update(range(a,b+1))
-            with db() as c:rows=c.execute('SELECT id,position FROM entries WHERE analysis=? ORDER BY position',(data['analysis'],)).fetchall()
-            ids=[r['id'] for r in rows if r['position'] in positions]
+            with db() as c:rows=c.execute('SELECT id,position,record FROM entries WHERE analysis=? ORDER BY position',(data['analysis'],)).fetchall()
+            ids=[r['id'] for r in rows if r['position'] in positions and not json.loads(r['record']).get('unavailable')]
         if not isinstance(ids,list) or not 1<=len(ids)<=100000:raise ValueError('Select at least one available entry')
-        jobs=[]
-        for key in dict.fromkeys(ids):
-            task=download_transfer.create(key,options,folder);jobs.append(manager.submit('downloader',dict(action='download',id=task),folder))
+        tasks=[download_transfer.create(key,options,folder) for key in dict.fromkeys(ids)]
+        jobs=[manager.submit('downloader',dict(action='download',id=task),folder) for task in tasks]
         settings(options);return dict(jobs=jobs)
     if action=='jobs':
         values=[]
@@ -382,15 +382,21 @@ def dispatch(data,manager,pick):
                     task=get('tasks',job['data']['id']);item=entry(task['entry']);value.update(title=item.get('title'),thumbnail=item.get('thumbnail'),task=task['id'])
                 except ValueError:pass
             else:value['title']='Analyse links' if job['data']['action']=='analyse' else 'Update isolated yt-dlp'
+            hours=settings()['removeCompletedHours']
+            if hours and job['status']=='completed' and time.time()-job.get('created',0)>hours*3600:value['hideFromQueue']=True
             values.append(value)
         return dict(jobs=values)
     if action=='pick':return dict(path=pick('--getexistingdirectory',Path.home()))
     if action=='dependencies':return dependencies()
     if action=='update':
         if any(j['tool']=='downloader' and j['status'] in ('queued','running','paused') for j in manager.all()):raise ValueError('Finish or cancel active downloader jobs before updating')
-        script=Path(__file__).resolve().parents[2]/'bin/media-tools-setup-downloader'
         # Update in a separate queued worker; avoids blocking the HTTP server.
         return manager.submit('downloader',dict(action='update'),home())
+    if action=='skipWorkflow':
+        job=manager.get(data['id'])
+        if job['tool']!='downloader' or job['data']['action']!='download' or job['status'] not in ('failed','cancelled','interrupted'):raise ValueError('Choose a stopped download')
+        task=get('tasks',job['data']['id']);task['options']['workflow']=[];task['options']['postMusic']=False;put('tasks',task['id'],task)
+        return manager.action(dict(action='retry',id=job['id']))
     if action in ('open','reveal','logs','discard','remove'):
         job=manager.get(data['id'])
         if job['tool']!='downloader':raise ValueError('Choose a downloader item')
@@ -421,3 +427,21 @@ def serve(request,endpoint):
     if not path.is_file():return request.send_error(404)
     import video_common
     return video_common.serve_file(request,path,'image/jpeg')
+
+
+_last_cleanup=0
+
+def cleanup(manager=None):
+    global _last_cleanup
+    now=time.time()
+    if now-_last_cleanup<3600:return
+    _last_cleanup=now
+    for path in (home()/'thumbnails').glob('*.jpg'):
+        if path.is_file() and not path.is_symlink() and now-path.stat().st_mtime>30*86400:path.unlink()
+    if manager:
+        days=settings()['historyDays']
+        if days:
+            with manager.lock,manager.db:
+                for job in manager.all():
+                    if job['tool']=='downloader' and job['status']=='completed' and now-job.get('created',now)>days*86400:
+                        manager.db.execute('DELETE FROM jobs WHERE id=?',(job['id'],))

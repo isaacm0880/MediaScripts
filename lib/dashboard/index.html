@@ -91,6 +91,7 @@ input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:p
 const $=id=>document.getElementById(id);
 const tools={
  video:['Video Workbench','Compress, join, remux, manage streams and prepare editing media.','M3 4h18v16H3zM8 8l8 4-8 4z'],
+ downloader:['Media Downloader','Review links, choose streams and manage resumable downloads.','M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'],
  scenepack:['Scenepack Studio','Review scenes, arrange characters and export confirmed clips.','M3 4h18v16H3zM8 4v16M16 4v16'],
  music:['Music Manager','Browse libraries, review tags and organise music.','M4 4h16v16H4zM8 14V8l8-1v7'],
  studio:['Audio Studio','Edit waveforms, audition effects and review silence.','M2 10v4M6 6v12M10 2v20M14 7v10M18 4v16M22 10v4'],
@@ -107,7 +108,7 @@ const tools={
  presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['scenepack','video','crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['downloader','scenepack','video','crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','png','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -119,7 +120,7 @@ for(const [title,color,ids] of groups){
  }
 }
 let presets={},lastList='';
-const exporters=()=>[...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+const exporters=()=>[...groups[0][2].filter(x=>x!=='downloader'),...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
 function sendTo(id,path){
  if(id==='music'||id==='studio'||groups[0][2].includes(id)){
   location.hash=id;route();
@@ -141,7 +142,7 @@ function jobActions(box,job){
   const name=prompt('Name these settings (without input or output paths)');
   if(name)try{await request('queue',{action:'preset',id:job.id,name});queueAction()}catch(e){alert(e.message)}
  };
- box.append(' ',save);
+ if(job.tool!=='downloader')box.append(' ',save);
  if(job.result?.message){
   const p=document.createElement('p');p.textContent=job.result.message;box.append(p)
  }
@@ -234,7 +235,8 @@ $('clear').onclick=()=>queueAction('clear');
 setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus'))queueAction()},1200);
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
-const folderKeys=['default',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+tools.download_audio=['Downloader audio'];
+const folderKeys=['default','download_audio',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
 let folders={};
 for(const id of folderKeys){
  const label=document.createElement('label');

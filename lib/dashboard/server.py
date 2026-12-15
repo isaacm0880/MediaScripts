@@ -27,12 +27,13 @@ import music_providers
 import images
 import scenepack
 import video_tools
+import downloader
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
 VIDEO = ('convert','resolve','crop')
-TOOLS = ('video','scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
+TOOLS = ('downloader','video','scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -257,6 +258,9 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
+        if self.tool=="downloader" and self.command=="GET":
+            if endpoint:return downloader.serve(self,endpoint)
+            return apps['convert'].Handler.send(self,(HERE/'downloader.html').read_bytes())
         if self.tool=="video" and self.command=="GET":
             if endpoint:return video_tools.serve(self,endpoint)
             return apps['convert'].Handler.send(self,(HERE/'video_tools.html').read_bytes())
@@ -298,7 +302,8 @@ class Dashboard(BaseHTTPRequestHandler):
                     setattr(app, attr, None)
                 elif endpoint == 'api' and self.headers.get('Content-Type') == 'application/json' and 0 < size <= (30000000 if self.tool=='music' else 1048576):
                     data = json.loads(self.rfile.read(size))
-                    if self.tool == 'video':
+                    if self.tool=='downloader':result=downloader.dispatch(data,jobs(),apps['convert'].dialog)
+                    elif self.tool == 'video':
                         if data['action']=='export':
                             if data.get('confirm') is not True:raise ValueError('Review and confirm the operation first')
                             if not data.get('id'):data['id']=video_tools.review(data)['id']
@@ -404,6 +409,7 @@ def scan_libraries(startup=False):
         active=[j['data'].get('id') for j in manager.all() if j['tool']=='music' and j['data'].get('action')=='write' and j['status'] in ('queued','running')] if manager else []
         music_state.maintenance(active)
         scenepack.cleanup()
+        downloader.cleanup(manager)
         video_tools.cleanup(active=[j['data'].get('id') for j in manager.all() if j['tool']=='video' and j['status'] in ('queued','running')] if manager else [])
     except (ValueError,OSError):
         pass
@@ -421,7 +427,7 @@ if __name__ == '__main__':
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         scan_libraries(startup=True)
         print(url, ' • Ctrl+C to stop MediaScripts', flush=True)
-        threading.Timer(.4, webbrowser.open, args=[url]).start()
+        threading.Timer(.4, webbrowser.open, args=[url+('#downloader' if os.getenv('MEDIA_TOOLS_START_TOOL')=='downloader' else '')]).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

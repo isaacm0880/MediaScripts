@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Explicit isolated yt-dlp installation/update; never touches distro packages.
+set -Eeuo pipefail
+command -v uv >/dev/null || { echo 'Install uv using your package manager first.' >&2; exit 1; }
+root="${XDG_DATA_HOME:-$HOME/.local/share}/media-tools"
+mkdir -p "$root"
+exec 9>"$root/downloader-update.lock"
+flock -n 9 || { echo 'Downloader runtime is in use or already updating.' >&2; exit 1; }
+runtime="$root/downloader-runtime"
+stage=$(mktemp -d "$root/.downloader-runtime-update.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+uv venv --python python3 "$stage"
+uv pip install --python "$stage/bin/python" "yt-dlp[default]" keyring pillow mutagen
+source_root=$(dirname "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")")
+PYTHONPATH="$source_root/lib/dashboard" "$stage/bin/python" - <<'PY'
+import download_security, yt_dlp.version
+with download_security.guarded_ydl({'quiet': True}): pass
+print('Verified isolated yt-dlp ' + yt_dlp.version.__version__)
+PY
+if [[ -e "$runtime" ]]; then
+  # Preserve the previous environment if an update or validation fails.
+  previous="$root/downloader-runtime-previous-$(date +%Y%m%d-%H%M%S)-$$"
+  mv -- "$runtime" "$previous"
+  if ! mv -- "$stage" "$runtime"; then mv -- "$previous" "$runtime"; exit 1; fi
+else
+  mv -- "$stage" "$runtime"
+fi
+"$runtime/bin/python" -c 'import yt_dlp.version; print("Installed isolated yt-dlp " + yt_dlp.version.__version__)'

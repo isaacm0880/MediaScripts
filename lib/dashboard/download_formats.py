@@ -36,7 +36,7 @@ def codec(value):
 
 def select(info,o):
     formats=[f for f in info.get('formats',[]) if not f.get('has_drm') and f.get('format_id')]
-    def video(f):return f.get('vcodec') not in (None,'none') or bool(f.get('height')) or (f.get('vcodec') is None and f.get('ext') in ('mp4','mkv','webm','mov','avi'))
+    def video(f):return f.get('vcodec') not in (None,'none') or bool(f.get('height')) or (f.get('vcodec') is None and f.get('acodec') is None and f.get('ext') not in ('mp3','m4a','aac','flac','wav','opus'))
     def audio(f):return (video(f) and f.get('acodec') is None) or f.get('acodec') not in (None,'none') or (not video(f) and f.get('ext') in ('mp3','m4a','aac','flac','wav','opus','ogg'))
     def score(f):return (f.get('height') or 0,f.get('fps') or 0,f.get('tbr') or f.get('abr') or 0,f.get('filesize') or 0)
     def prefer(items,key,desired):
@@ -77,7 +77,7 @@ def select(info,o):
 
 def preview(info,o):
     chosen=select(info,o);warnings=[]
-    encode=bool(o['convert'] or o['start'] or o['end'] or o['audioBitrate'] or o['sampleRate'] or o['channels'])
+    encode=bool((o['sponsorCategories'] and o['sponsorAction']=='remove') or o['convert'] or o['start'] or o['end'] or o['splitChapters'] or o['chapters'] or o['audioBitrate'] or o['sampleRate'] or o['channels'])
     if o['mode']=='audio' and o['audioFormat']!='original':
         target=o['audioFormat'];current=codec(chosen[0].get('acodec'))
         encode|=not (target==current or (target=='m4a' and current=='aac') or (target=='wav' and current=='pcm'))

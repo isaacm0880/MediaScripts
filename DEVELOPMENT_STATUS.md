@@ -39,3 +39,15 @@ suite: 7 passed, including real queued HTTP video/FLAC, pause/cancel/retry,
 archive and external-modification recovery refusal. Existing queue: 4 passed,
 1 optional VA-API skip. UI and isolated updater are connected but browser,
 advanced extras/workflows, documentation and final regression remain underway.
+
+Milestone 3 connected the original responsive New/Queue/History/Settings UI,
+shared default folders, KDE launcher, handoffs, reusable workflows and staged
+isolated updater. Targeted suite: 10 passed. Browser passed desktop/narrow,
+clipboard, real format preview/queued transfer, settings, history/logs; repeated
+against separately installed yt-dlp 2026.12.12 runtime, also passed. Native system
+yt-dlp remains 2026.11.23. Actual aria2c 1.37 HTTP transfer passed using a package
+extracted only under /tmp. Permitted live Blender trailer MOV → MKV passed full
+decode (33.002s; H.264/AAC; 11,054,555 bytes), temporary files removed. Initial
+OGG trailer attempt exposed generic yt-dlp audio-only classification; not claimed
+as working video inference. No wallet/profile or real collection accessed.
+README/installer/guide updated. Final audit/regression/installed verification next.

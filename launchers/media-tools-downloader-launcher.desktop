@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Media Downloader
+Comment=Download and review media in MediaScripts
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/media-downloader"
+Icon=download
+Terminal=true
+Categories=X-MediaTools;
+StartupNotify=true

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(dirname "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")")
+export MEDIA_TOOLS_START_TOOL=downloader
+exec bash "$root/bin/media-tools-web" "$@"

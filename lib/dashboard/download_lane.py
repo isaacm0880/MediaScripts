@@ -5,12 +5,10 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess as sp
-import sys
 import threading
 import time
 
 import downloader
-from jobs import publish
 
 
 class Lane:
