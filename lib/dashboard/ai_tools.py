@@ -27,7 +27,7 @@ def api(d,manager=None,pick=None):
         return models.settings(d.get('values'))
     if action=='adopt':return models.adopt(d['key'],d['path'])
     if action=='uninstall':
-        if manager and any(j['tool']=='ai' and j['status'] in ('queued','running') for j in manager.all()):raise ValueError('Finish or cancel AI jobs before uninstalling a model')
+        if manager and any(j['tool'] in ('ai','scenepack','background') and j['status'] in ('queued','running') for j in manager.all()):raise ValueError('Finish or cancel AI jobs before uninstalling a model')
         return models.uninstall(d['key'])
     if action=='verify':return dict(path=str(models.require(d['key'])),message='Pinned integrity checks passed')
     if action=='pick':return dict(path=pick('--getopenfilename',Path.home()))
@@ -60,6 +60,8 @@ def published(data,result):
         source=file_stamp(data['path']) if data.get('path') else None
         models.save(result_path(key),dict(result,source=data.get('path'),sourceStamp=source,task=key))
         if result.get('checkpoint'):shutil.rmtree(models.home()/'checkpoints'/key,ignore_errors=True)
+        for child in result.get('checkpointChildren',[]):
+            if child.startswith(key+'-') and len(child)==len(key)+3:shutil.rmtree(models.home()/'checkpoints'/child,ignore_errors=True)
 
 
 def queue(d,manager,pick):
@@ -74,7 +76,7 @@ def queue(d,manager,pick):
         if not folder:raise ValueError('Choose an output folder')
         folder=Path(check_folder(folder)).resolve()
     if action=='runtime_install':
-        if d.get('confirm') is not True or d.get('kind') not in ('captions','upscale','interpolate','stems'):raise ValueError('Explicitly confirm a listed optional runtime installation')
+        if d.get('confirm') is not True or d.get('kind') not in ('captions','upscale','interpolate','stems','onnx','asr'):raise ValueError('Explicitly confirm a listed optional runtime installation')
     return manager.submit('ai',values,folder)
 
 
@@ -82,8 +84,21 @@ _base_api=api
 
 def api(d,manager=None,pick=None):
     action=d['action']
-    if action in ('runtime_install','transcribe','caption_preview','caption_export','enhance','separate','mix','upscale_image','upscale_video','interpolate','background'):
+    if action=='caption_export':
+        import ai_captions
+        doc=ai_captions.load(d['id']);ai_captions.render(doc,d.get('format','srt'),d.get('options',{}));doc['captionExport']={k:d[k] for k in ('format','video','options') if k in d};models.save(ai_captions.project(doc['id']),doc)
+    if action in ('runtime_install','transcribe','caption_preview','caption_export','enhance','separate','mix','upscale_image','upscale_video','interpolate','background','restore_face','workflow'):
         return queue(d,manager,pick)
+    if action=='estimate':
+        import ai_pixels
+        if d.get('operation') not in ('upscale_video','interpolate'):raise ValueError('Choose video upscaling or interpolation to estimate it')
+        return ai_pixels.estimate(d)
+    if action=='checkpoints':
+        rows=[]
+        for path in (models.home()/'checkpoints').glob('*'):
+            if path.is_dir() and not path.is_symlink() and len(path.name)==32:
+                progress=path/'progress.json';rows.append(dict(id=path.name,bytes=sum(p.stat().st_size for p in path.rglob('*') if p.is_file() and not p.is_symlink()),progress=json.loads(progress.read_text()) if progress.exists() else {}))
+        return dict(checkpoints=rows)
     if action=='transcripts':
         return dict(projects=[{k:v for k,v in json.loads(path.read_text()).items() if k in ('id','language','revision','wordTiming')} for path in (models.home()/'transcripts').glob('*.json')])
     if action=='transcript':
@@ -101,7 +116,14 @@ def api(d,manager=None,pick=None):
             values={k:v for k,v in d['values'].items() if k not in ('path','paths','task','id','folder','confirm')};presets[str(d['name'])[:100]]=values
         models.save(path,presets);return dict(presets=presets)
     if action=='discard_checkpoint':
-        result_path(d['id']);shutil.rmtree(models.home()/'checkpoints'/d['id'],ignore_errors=True);return {}
+        result_path(d['id'])
+        import fcntl
+        with (models.home()/'active-inference.lock').open('a') as guard:
+            try:fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:raise ValueError('Finish or cancel active inference before discarding checkpoints') from None
+            for path in (models.home()/'checkpoints').glob(d['id']+'*'):
+                if path.name==d['id'] or path.name.startswith(d['id']+'-'):shutil.rmtree(path,ignore_errors=True)
+        return {}
     return _base_api(d,manager,pick)
 
 
@@ -120,6 +142,7 @@ def process(d,work,report):
     if action=='model_install':return _base_process(d,work,report)
     prefs=models.settings()
     for key in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS'):os.environ[key]=str(prefs['threads'])
+    os.environ['MEDIA_AI_THREADS']=str(prefs['threads'])
     if prefs['backend']=='cpu':os.environ['CUDA_VISIBLE_DEVICES']=''
     # Address-space cap is process-local; no system-wide limits are changed.
     import resource
@@ -137,6 +160,15 @@ def process(d,work,report):
             video_common.run(video_common.ffmpeg(['-i',source,'-map','0:a:0','-ac','1','-ar','24000','-c:a','aac','-b:a','64k',preview]))
         waveform=studio.peaks(preview);models.save(preview.with_suffix('.json'),waveform)
         return dict(output='',message='Transcript waveform preview ready',preview=doc['id'])
+    if action=='workflow':
+        import ai_workflows
+        return ai_workflows.run(d,work,report)
+    if action=='restore_face':
+        import system_info,video_common
+        if d.get('acknowledgeGeneratedDetails') is not True:raise ValueError('Acknowledge that face restoration can invent details and change identity')
+        folder=work/'Restored face';folder.mkdir();output=folder/'restored.png';model=models.require('gfpgan-face')/'face.onnx'
+        video_common.run([system_info.ai_python(),Path(__file__).with_name('ai_face.py'),model,d['path'],output,d['faceBox'],str(d.get('faceBlend',.5)),str(prefs['threads'])])
+        return dict(output=str(folder),files=[output.name],message='Generated face details can differ from the person. Manual aligned crop; inspect identity and edges before use.')
     if action=='enhance':return ai_audio.enhance(d,work,report)
     if action=='separate':return ai_audio.separate(d,work,report)
     if action=='mix':return ai_audio.mix(d,work,report)
@@ -174,3 +206,29 @@ def serve(request,endpoint):
         path=models.home()/'previews'/(match[1]+'.'+match[2])
         if path.is_file():return video_common.serve_file(request,path,'audio/mp4' if match[2]=='m4a' else 'application/json')
     return request.send_error(404)
+
+
+_execute=process
+_active_lock=None
+
+def process(d,work,report):
+    global _active_lock
+    if d['action'] in ('model_install','runtime_install') or _active_lock is not None:return _execute(d,work,report)
+    import fcntl
+    with (models.home()/'active-inference.lock').open('a') as guard:
+        fcntl.flock(guard,fcntl.LOCK_EX)
+        _active_lock=guard
+        try:return _execute(d,work,report)
+        finally:_active_lock=None
+
+
+_last_cleanup=0
+
+def cleanup():
+    global _last_cleanup
+    import time
+    now=time.time()
+    if now-_last_cleanup<3600:return
+    _last_cleanup=now
+    for path in (models.home()/'previews').glob('*'):
+        if path.is_file() and not path.is_symlink() and now-path.stat().st_mtime>7*86400:path.unlink()

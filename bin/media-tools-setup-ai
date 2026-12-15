@@ -4,12 +4,24 @@ set -Eeuo pipefail
 kind=${1:-captions}
 root="${XDG_DATA_HOME:-$HOME/.local/share}/media-tools"
 mkdir -p "$root/ai-bin"
+if [[ $kind == asr ]]; then
+  command -v uv >/dev/null || { echo 'Install uv first.' >&2; exit 1; }
+  envdir="$root/ai-asr"
+  uv venv --python 3.13 --allow-existing "$envdir"
+  uv pip install --python "$envdir/bin/python" sherpa-onnx==2.0.4 faster-whisper numpy soundfile
+  echo 'CPU ASR runtime installed. Model downloads remain separate; local loading is offline-only.'
+  exit
+fi
+if [[ $kind == onnx ]]; then
+  source_root=$(dirname "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")")
+  exec bash "$source_root/bin/media-tools-setup-scenes"
+fi
 if [[ $kind == stems ]]; then
   command -v uv >/dev/null || { echo 'Install uv first.' >&2; exit 1; }
   envdir="$root/ai-stems"
   uv venv --python 3.11 --allow-existing "$envdir"
   uv pip install --python "$envdir/bin/python" torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-  uv pip install --python "$envdir/bin/python" demucs soundfile
+  uv pip install --python "$envdir/bin/python" demucs soundfile pillow
   echo 'CPU stem runtime installed. Model installation remains separate.'
   exit
 fi
@@ -17,7 +29,7 @@ case "$kind" in
   captions) repo=https://github.com/ggml-org/whisper.cpp; revision=c331e9ca30b539cb5104150cabd654b6d6cd011c; binary=whisper-cli ;;
   upscale) repo=https://github.com/nihui/realsr-ncnn-vulkan; revision=b7f890ee2704ccea76c73d9fd4d5b3298dd1beca; binary=realsr-ncnn-vulkan ;;
   interpolate) repo=https://github.com/nihui/rife-ncnn-vulkan; revision=a7532fc3f9f8f008cd6eecd6f2ffe2a9698e0cf7; binary=rife-ncnn-vulkan ;;
-  *) echo 'Choose captions, upscale, interpolate or stems.' >&2; exit 2 ;;
+  *) echo 'Choose captions, upscale, interpolate, stems, asr or onnx.' >&2; exit 2 ;;
 esac
 for tool in git cmake; do command -v "$tool" >/dev/null || { echo "Install $tool first." >&2; exit 1; }; done
 stage="$root/ai-build/$kind-$revision"

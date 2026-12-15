@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess as sp
 import tempfile
 import time
 from urllib.request import Request,urlopen
@@ -45,7 +46,11 @@ def settings(values=None):
 
 
 def root():
-    p=Path(settings()['modelDir'] or home()/'models');p.mkdir(mode=0o700,parents=True,exist_ok=True);return p
+    configured=settings()['modelDir']
+    p=Path(configured or home()/'models')
+    if configured and not p.is_dir():raise ValueError('Configured model storage is unavailable; reconnect it before continuing')
+    if not configured:p.mkdir(mode=0o700,parents=True,exist_ok=True)
+    return p
 
 
 def registry():
@@ -79,12 +84,24 @@ def location(key):
 
 
 def require(key):
+    if key=='legacy-u2net':
+        record=registry().get(key)
+        if not record:raise ValueError('Record the existing U²-Net fingerprint explicitly first')
+        path=Path(record['path'])/record['filename']
+        if not valid(path,dict(bytes=record['bytes'],sha256=record['sha256'])):raise ValueError('Existing U²-Net model changed')
+        return path.parent
     path=location(key)
     if not all(valid(path/f['name'],f) for f in CATALOG[key]['files']):raise ValueError('Model missing or changed: '+CATALOG[key]['name']+'. Install or adopt it explicitly in Models.')
     return path
 
 
 def adopt(key,path):
+    if key=='legacy-u2net':
+        import system_info,video_common
+        selected=Path(path).expanduser().resolve(strict=True);known=system_info.model()
+        if known is None or selected!=known.resolve():raise ValueError('Choose the existing background tool model')
+        register(key,dict(path=str(selected.parent),filename=selected.name,bytes=selected.stat().st_size,sha256=video_common.digest(selected),owned=False,verified=time.time()))
+        return dict(message='Existing U²-Net fingerprint recorded; no files moved/downloaded.')
     path=Path(path).expanduser().resolve(strict=True)
     if path.is_file():path=path.parent
     if not all(valid(path/f['name'],f) for f in CATALOG[key]['files']):raise ValueError('Existing files do not match the pinned model integrity checks')
@@ -101,6 +118,8 @@ def discover():
         if key in scene_models.CATALOG:paths.append(scene_models.home())
         if key.startswith('whisper-'):
             paths.extend([Path.home()/'.cache/whisper',Path.home()/'.local/share/whisper.cpp/models'])
+        if key=='whisper-onnx-tiny':paths.extend((Path.home()/'.cache/huggingface/hub/models--csukuangfj--sherpa-onnx-whisper-tiny/snapshots').glob('*'))
+        if key=='whisper-ct2-large':paths.extend((Path.home()/'.cache/huggingface/hub/models--Systran--faster-whisper-large-v3/snapshots').glob('*'))
         for path in paths:
             if all((path/f['name']).is_file() for f in CATALOG[key]['files']):found.append(dict(key=key,path=str(path)))
     import system_info
@@ -146,18 +165,22 @@ def install(key,confirm,report=lambda p:None):
 
 
 def uninstall(key):
-    path=location(key)
-    with (root()/('.'+key+'.lock')).open('a') as guard:
-        fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if path==root()/key and not path.is_symlink() and (path/'.mediascripts-model').is_file() and (path/'.mediascripts-model').read_text()==key:
-            for f in CATALOG[key]['files']:
-                (path/f['name']).unlink(missing_ok=True);(path/(f['name']+'.part')).unlink(missing_ok=True)
-            (path/'.mediascripts-model').unlink(missing_ok=True)
-            try:path.rmdir()
-            except OSError:pass
-        register(key,None)
-    return dict(message='Managed model removed. Adopted external files are preserved.')
-
+    if key=='legacy-u2net':
+        register(key,None);return dict(message='Recorded fingerprint removed; existing background tool and external model remain unchanged.')
+    with (home()/'active-inference.lock').open('a') as active:
+        try:fcntl.flock(active,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:raise ValueError('AI inference is active; finish or cancel it before removing models') from None
+        path=location(key)
+        with (root()/('.'+key+'.lock')).open('a') as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            if path==root()/key and not path.is_symlink() and (path/'.mediascripts-model').is_file() and (path/'.mediascripts-model').read_text()==key:
+                for f in CATALOG[key]['files']:
+                    (path/f['name']).unlink(missing_ok=True);(path/(f['name']+'.part')).unlink(missing_ok=True)
+                (path/'.mediascripts-model').unlink(missing_ok=True)
+                try:path.rmdir()
+                except OSError:pass
+            register(key,None)
+        return dict(message='Managed model removed. Adopted external files are preserved.')
 
 def executable(kind):
     name={'captions':'whisper-cli','upscale':'realsr-ncnn-vulkan','interpolate':'rife-ncnn-vulkan'}[kind]
@@ -173,6 +196,10 @@ def catalog():
     for key,spec in CATALOG.items():
         path=location(key);files=spec['files'];present=all((path/f['name']).is_file() for f in files)
         models.append(dict(key=key,**spec,bytes=sum(f['bytes'] for f in files),storage=sum(p.stat().st_size for p in path.glob('*') if p.is_file()) if path.is_dir() else 0,installed=present,path=str(path),verified=records.get(key,{}).get('verified'),owned=records.get(key,{}).get('owned',False)))
+    import system_info
+    legacy=system_info.model()
+    if legacy:
+        models.append(dict(key='legacy-u2net',name='Existing U²-Net background model',kind='background',description='Existing local background model; record its fingerprint without moving or downloading it.',license='Original U²-Net upstream terms; existing user-installed artifact',source='https://github.com/xuebinqin/U-2-Net',runtime=system_info.ai_python(),hardware='CPU ONNX runtime, existing background tool',files=[],bytes=legacy.stat().st_size,storage=legacy.stat().st_size,installed=True,path=str(legacy),verified=records.get('legacy-u2net',{}).get('verified'),owned=False,legacy=True))
     return dict(models=models,settings=settings(),discovery=discover(),diagnostics=diagnostics())
 
 
@@ -181,4 +208,13 @@ def diagnostics():
     for kind in ('captions','upscale','interpolate'):
         try:result[kind]=executable(kind)
         except ValueError as exc:result[kind]=str(exc)
-    result['ffmpeg']=shutil.which('ffmpeg');result['cmake']=shutil.which('cmake');return result
+    result['ffmpeg']=shutil.which('ffmpeg');result['cmake']=shutil.which('cmake')
+    import system_info
+    result['sharedONNXPython']=system_info.ai_python()
+    try:
+        check=sp.run([system_info.ai_python(),'-c','import onnxruntime as o;print(o.__version__);print(o.get_available_providers())'],capture_output=True,text=True,timeout=8)
+        result['ONNXRuntime']=check.stdout.strip() if check.returncode==0 else 'Optional shared ONNX runtime missing'
+    except (OSError,sp.TimeoutExpired):result['ONNXRuntime']='Optional shared ONNX runtime unavailable'
+    result['stemRuntime']=str(Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share')/'media-tools/ai-stems/bin/python')
+    result['backendScope']='NCNN: CPU or explicit Vulkan. ONNX and Demucs adapters: CPU. Native Whisper GPU requires a suitable user-supplied build.'
+    return result

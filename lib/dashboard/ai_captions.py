@@ -85,10 +85,17 @@ def transcribe(d,work,report):
     if end:args+=['-t',str(end-start)]
     media.run(media.ffmpeg([*args,'-map','0:a:0','-ac','1','-ar','16000','-c:a','pcm_s16le',clip]))
     report(5);output=work/'transcript'
-    command=[models.executable('captions'),'-m',model/models.CATALOG[d['model']]['files'][0]['name'],'-f',clip,'-l',language,'-t',str(prefs['threads']),'-ojf','-of',output,'-sow','-ml','60']
-    if prefs['backend']=='cpu':command+=['-ng']
-    if d.get('translate'):command+=['-tr']
-    media.run(command);raw=json.loads(output.with_suffix('.json').read_text());words,precise=parse(raw)
+    if models.CATALOG[d['model']]['runtime']=='ai-asr':
+        import os
+        runtime=Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share')/'media-tools/ai-asr/bin/python'
+        if not runtime.is_file():raise ValueError('Install the optional CPU ASR runtime first')
+        media.run([runtime,Path(__file__).with_name('ai_asr.py'),d['model'],model,clip,output.with_suffix('.json'),language,'1' if d.get('translate') else '0',str(prefs['threads'])])
+    else:
+        command=[models.executable('captions'),'-m',model/models.CATALOG[d['model']]['files'][0]['name'],'-f',clip,'-l',language,'-t',str(prefs['threads']),'-ojf','-of',output,'-sow','-ml','60']
+        if prefs['backend']=='cpu':command+=['-ng']
+        if d.get('translate'):command+=['-tr']
+        media.run(command)
+    raw=json.loads(output.with_suffix('.json').read_text());words,precise=parse(raw)
     doc=create(path,words,raw.get('result',{}).get('language',language),start);doc['wordTiming']='token estimates' if precise else 'segment only; token timing unavailable';models.save(project(doc['id']),doc)
     report(100);return dict(output='',project=doc['id'],message='Local transcript ready for review. '+doc['wordTiming'])
 

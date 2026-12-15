@@ -1,6 +1,7 @@
 """Run a trusted local U²-Net ONNX model without a download client."""
 
 import sys
+import os
 
 import numpy as np
 import onnxruntime as ort
@@ -15,7 +16,10 @@ def remove(model, source, target):
     values /= max(1.0, values.max())
     values -= np.array([0.485, 0.456, 0.406], dtype=np.float32)
     values /= np.array([0.229, 0.224, 0.225], dtype=np.float32)
-    session = ort.InferenceSession(model, providers=["CPUExecutionProvider"])
+    options=ort.SessionOptions()
+    threads=int(os.getenv('MEDIA_AI_THREADS') or 0)
+    if threads:options.intra_op_num_threads=max(1,min(16,threads));options.inter_op_num_threads=1
+    session = ort.InferenceSession(model, sess_options=options, providers=["CPUExecutionProvider"])
     prediction = session.run(
         [session.get_outputs()[0].name],
         {session.get_inputs()[0].name: values.transpose(2, 0, 1)[None]},

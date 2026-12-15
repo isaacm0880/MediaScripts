@@ -16,7 +16,8 @@ def model():
 
 def ai_python():
     local = Path.home() / ".local/share/media-tools/ai/bin/python"
-    return os.getenv("MEDIA_AI_PYTHON") or (str(local) if local.is_file() else sys.executable)
+    scenes = Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share')/'media-tools/scenes/bin/python'
+    return os.getenv("MEDIA_AI_PYTHON") or (str(local) if local.is_file() else str(scenes) if scenes.is_file() else sys.executable)
 
 
 def inspect():

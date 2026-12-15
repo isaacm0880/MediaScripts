@@ -415,6 +415,7 @@ def scan_libraries(startup=False):
         music_state.maintenance(active)
         scenepack.cleanup()
         downloader.cleanup(manager)
+        ai_tools.cleanup()
         video_tools.cleanup(active=[j['data'].get('id') for j in manager.all() if j['tool']=='video' and j['status'] in ('queued','running')] if manager else [])
     except (ValueError,OSError):
         pass

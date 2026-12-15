@@ -26,6 +26,22 @@ class Models(unittest.TestCase):
         models.adopt('fixture',external);models.uninstall('fixture');self.assertTrue((external/'fixture.bin').exists())
         # Unregistering an external adoption never deletes its files.
         models.uninstall('fixture');self.assertFalse((path/'fixture.bin').exists())
+    def test_interrupted_asset_resume(self):
+        data=b'permitted model fixture'
+        class Interrupted:
+            status=200;headers={}
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def read(self,n):
+                if hasattr(self,'sent'):raise OSError('fixture interruption')
+                self.sent=True;return data[:8]
+        with patch('ai_models.urlopen',return_value=Interrupted()):
+            with self.assertRaises(OSError):models.install('fixture',True)
+        part=models.root()/'fixture/fixture.bin.part';self.assertEqual(part.read_bytes(),data[:8])
+        class Resume(io.BytesIO):status=206;headers={'Content-Range':'bytes 8-22/23'}
+        with patch('ai_models.urlopen',return_value=Resume(data[8:])) as fetch:
+            models.install('fixture',True);self.assertEqual(fetch.call_args.args[0].headers['Range'],'bytes=8-')
+        self.assertTrue(models.require('fixture').is_dir())
     def test_invalid_content_space_and_preferences(self):
         class Response(io.BytesIO):status=200;headers={}
         with patch('ai_models.urlopen',return_value=Response(b'x'*self.spec['bytes'])):

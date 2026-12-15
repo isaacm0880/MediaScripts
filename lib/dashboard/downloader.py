@@ -77,8 +77,10 @@ def clean_options(value,base=None):
     if any(s.get('tool')=='music' for s in options['workflow'] if isinstance(s,dict)):options['postMusic']=True
     if len(options['workflow'])>8:raise ValueError('A workflow can contain at most eight steps')
     for step in options['workflow']:
-        if not isinstance(step,dict) or step.get('tool') not in ('crop','resolve','video','music'):raise ValueError('Unsupported automatic workflow step')
+        if not isinstance(step,dict) or step.get('tool') not in ('crop','resolve','video','music','ai'):raise ValueError('Unsupported automatic workflow step')
         if set(step)-{'tool','options'} or not isinstance(step.get('options',{}),dict):raise ValueError('Invalid workflow options')
+        if step['tool']=='ai' and set(step.get('options',{})) & {'path','paths','task','id','folder','confirm'}:raise ValueError('AI workflow cannot read additional external inputs')
+        if step['tool']=='ai' and step.get('options',{}).get('action') not in ('upscale_video','interpolate','enhance','workflow'):raise ValueError('Choose an AI media workflow; model/runtime downloads are separate explicit actions')
         if step['tool']=='crop' and set(step.get('options',{}))-{'encoder','container','quality'}:raise ValueError('Unsupported Framecut workflow option')
         if step['tool']=='resolve' and set(step.get('options',{}))-{'container','video','audio','track','sample','stereo','subs','fps'}:raise ValueError('Unsupported Resolve workflow option')
         if step['tool']=='video' and set(step.get('options',{}))-{'operation','options'}:raise ValueError('Unsupported Video Workbench workflow option')

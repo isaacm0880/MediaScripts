@@ -1,42 +1,46 @@
-# Development status — Phase 7 Local AI Toolkit in progress
+# Development status — Phase 7 verification in progress
 
-Branch pre; starting commit e7b397e. Phase 6 complete. Read current issue #4;
-Phase 7 is the final active phase. Docker/multi-user hosting remain deferred.
-Never process real media automatically, download weights implicitly, modify system
-Python packages, stress the GPU or merge main. All tests use disposable fixtures.
+Branch pre. Starting e7b397e; pushed 0743cad (central optional models), 3ce4d4e
+(editable captions and media adapters). Preserve all current uncommitted changes.
+Docker/multi-user hosting remain deferred; do not merge main or process real media.
+No system Python changes, implicit model downloads or GPU stress tests.
 
-Milestone 1: central pinned model catalogue/manager, explicit queued resumable
-install/verify/uninstall/adopt, resource/settings diagnostics, known-location reuse,
-shared Scenepack model resolution and original responsive Models/Settings workspace.
-Two offline lifecycle tests passed (tiny fixture bytes, NOT real inference):
-licence/size confirmation, integrity refusal, low-space refusal, reuse preserving
-external files, removal and persistent settings. Model/runtime research covered
-Whisper/whisper.cpp, Demucs, DeepFilterNet/RNNoise, Real-ESRGAN/RealSR NCNN,
-RIFE, BiRefNet and existing character/background components. No new real weights
-have been downloaded. Optional disposable test-weight approval is pending.
+Current implementation: shared model catalogue/lifecycle, existing-model adoption,
+Whisper.cpp and offline Sherpa/CTranslate2 caption adapters, transcript editor/
+waveform/history and SRT/VTT/TXT/JSON/ASS/LRC; Demucs/RNNoise; tiled RealSR/official
+Real-ESRGAN, segmented upscaling and cut-aware RIFE; existing U2Net/BiRefNet and
+manual aligned GFPGAN adapter; reusable checkpointed multi-step workflows,
+Downloader/Studio/tool handoffs, resource limits, estimates/recovery controls.
 
-Next: implement persistent caption/transcript projects and subtitle exports, audio
-stems/enhancement, tiled image/video inference and bounded cut-aware interpolation;
-explicit isolated runtime setup, UI playback/editing/tool chains, focused tests.
-Need audit/licence refinements, real inference only with permitted installed models,
-README/installer/docs, installed browsers, ONE full regression at phase completion.
-Do not claim unfinished operations or unverified AMD acceleration as working.
+User explicitly authorised <=200,000,000 bytes of disposable test weights.
+Downloaded 199,913,633 bytes, conservatively INCLUDING a runtime ZIP containing no
+weights. Ledger: /tmp/phase7-test-weight-ledger.json. NO FURTHER WEIGHT DOWNLOADS
+without permission. Official sources: Meta Demucs, nihui RIFE, upstream RNNoise,
+xinntao official Real-ESRGAN checkpoint/release. All isolated under /tmp/phase7-inference.
+Cached Whisper tiny ONNX and SYSTRAN large-v3 hashes verified/adopted read-only;
+no cached weights copied/modified. Runtime envs/binaries: /tmp/phase7-runtimes.
+Permitted speech fixture: official whisper.cpp JFK sample /tmp/phase7-jfk.wav.
 
-Milestone 2 in progress: persistent editable transcript projects/token timing parser,
-SRT/VTT/TXT/JSON/ASS/LRC exports, local subtitle embedding/burn-in, waveform/audio
-preview, queue/preset/handoff adapters, RNNoise/Demucs/BiRefNet execution adapters,
-tiled image/bounded segment video/cut-aware RIFE pipeline and isolated runtime setup.
-Seven focused tests pass: model lifecycle + Unicode/transcript/history/real FFmpeg
-subtitle exports + real FFmpeg video frame counts/AAC copy with explicitly MOCKED
-neural stages. No neural-quality/inference claim from mocks. Source browser passed
-Models/Settings/inspect/transcript editing/undo/redo/waveform/real queued subtitle
-export and 390px layout. Whisper CPU executable compiled under /tmp without weights.
-Actual existing U2Net CPU inference passed on a disposable 96x96 synthetic image.
-RealSR NCNN build is running under /tmp/phase7-runtimes; missing Vulkan headers were
-handled via isolated pinned headers, plus CMake 4 compatibility. See
-/tmp/phase7-realsr-build.log. No system packages changed; no GPU inference run.
-New-weight test approval is still pending; do not download large weights implicitly.
-Remaining: real inference (only explicitly authorised/installed models), complete
-advanced feature/compatibility audit, audio/alpha/VFR/interruption tests, face
-restoration and licence assessment, UI refinements and model/runtime diagnostics;
-README/installer/docs, installed browsers and one full regression at completion.
+Real CPU inference: five opt-in tests passed (66.110s): cached Whisper language/
+word timing, Demucs/RNNoise, official ESRGAN alpha/RIFE, full upscale → RIFE →
+Resolve PCM and vocals → Whisper → SRT workflows. Existing U2Net CPU inference
+also passed manually on a synthetic image. No GPU inference run or claim.
+Sherpa tiny old snapshot exposes segment timings only, clearly labelled; cached
+CTranslate2 large-v3 supplies actual word timestamps. Bypassed incompatible PyAV
+19 file decode by passing the already decoded 16 kHz NumPy waveform.
+
+Offline tests: 11 passed before latest VFR test, which now also passes. These cover
+model integrity/space/interruption/reuse; Unicode/timing/undo/real subtitle writes;
+real FFmpeg frame counts/AAC copying with MOCKED neural stages and reusable-step
+recovery. VFR frame timestamps exposed a B-frame/duration issue; disabled B-frames
+for VFR and fixed packet durations; CFR outputs retain native cadence. Checkpoint
+fingerprints include source/settings/pipeline version. Source AI browser passed
+transcript/model/settings/waveform/export/narrow before latest control additions.
+
+Still required: final targeted browser/compatibility tests and remaining UI audit;
+README/installer/docs/requirements audit; commit/push milestone; install and verify
+all affected browsers; ONE full regression at phase completion (not run yet).
+BiRefNet/GFPGAN, DF2K/NCNN photo/community anime weights remain untested; do not
+claim these inference tests passed. GPU/ROCm/large-film/NAS/quality acceptance manual.
+Licence audit corrected original RealSR to Apache-2.0 (NCNN implementation MIT);
+Real-ESRGAN/BasicSR BSD-3-Clause; GFPGAN has additional upstream third-party terms.

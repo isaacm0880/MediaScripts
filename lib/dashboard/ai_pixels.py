@@ -16,10 +16,21 @@ def upscale_image(source,target,key,options):
     if spec['kind']!='upscale':raise ValueError('Choose an upscaling model')
     target=Path(target);stage=target.parent/('.image-'+target.stem);stage.mkdir(exist_ok=True)
     with Image.open(source) as original:
-        image=ImageOps.exif_transpose(original).convert('RGBA');size=image.size;alpha=image.getchannel('A');image.convert('RGB').save(stage/'input.png')
-        icc=original.info.get('icc_profile')
+        if original.mode in ('I','F','I;16','I;16B','I;16L'):raise ValueError('This 8-bit AI image pipeline requires an explicitly converted RGB/RGBA image; high-bit-depth originals are not silently reduced')
+        working=ImageOps.exif_transpose(original);image=working.convert('RGBA');size=image.size;alpha=image.getchannel('A');rgb=image.convert('RGB');icc=original.info.get('icc_profile')
+        if icc:
+            import io
+            from PIL import ImageCms
+            try:
+                profile=ImageCms.ImageCmsProfile(io.BytesIO(icc));srgb=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
+                rgb=ImageCms.profileToProfile(working if working.mode=='CMYK' else rgb,profile,srgb,outputMode='RGB');icc=srgb.tobytes()
+            except Exception:raise ValueError('Could not safely convert the embedded image colour profile to sRGB') from None
+        rgb.save(stage/'input.png')
     gpu=str(prefs['gpu']) if prefs['backend']=='vulkan' else '-1'
-    command=[models.executable('upscale'),'-i',stage/'input.png','-o',stage/'output.png','-m',model,'-s','4','-t',str(prefs['tile']),'-g',gpu,'-j','1:'+str(prefs['threads'])+':1']
+    command=[models.executable('upscale') if spec['runtime']!='ai-stems' else 'unused','-i',stage/'input.png','-o',stage/'output.png','-m',model,'-s','4','-t',str(prefs['tile']),'-g',gpu,'-j','1:'+str(prefs['threads'])+':1']
+    if spec['runtime']=='ai-stems':
+        import ai_audio
+        command=[ai_audio.python(),Path(__file__).with_name('ai_esrgan.py'),model/spec['files'][0]['name'],stage/'input.png',stage/'output.png',str(prefs['tile']),str(prefs['threads'])]
     media.run(command)
     scale=float(options.get('scale',4));width=int(options.get('width') or round(size[0]*scale));height=int(options.get('height') or round(size[1]*scale))
     if scale not in (2,4) or min(width,height)<1 or width*height>200000000:raise ValueError('Choose 2x/4x or supported custom dimensions (maximum 200 MP)')
@@ -64,12 +75,13 @@ def index(meta,checkpoint):
 def video(d,work,report):
     source=Path(d['path']).expanduser().resolve(strict=True);meta=media.probe(source);prefs=models.settings();key=d['task'];checkpoint=models.home()/'checkpoints'/key;checkpoint.mkdir(mode=0o700,parents=True,exist_ok=True)
     identity=checkpoint/'source.json'
-    if identity.exists() and json.loads(identity.read_text())!=meta['stamp']:raise ValueError('Source changed since checkpoint; start a new reviewed job')
-    models.save(identity,meta['stamp'])
+    fingerprint=dict(version=2,source=meta['stamp'],options={k:v for k,v in d.items() if k not in ('task','folder')},backend=prefs['backend'])
+    if identity.exists() and json.loads(identity.read_text())!=fingerprint:raise ValueError('Source/settings or pipeline version changed since checkpoint; start a new reviewed job')
+    models.save(identity,fingerprint)
     video=meta['video']
     if video.get('color_transfer') in ('smpte2084','arib-std-b67') or any(s.get('rotation',0)%360 for s in video.get('side_data_list',[])):raise ValueError('HDR/rotated sources require an explicitly reviewed normalisation before this 8-bit AI pipeline')
     info=index(meta,checkpoint);count=info['frameCount'];duration=info['timelineDuration'];fps=count/duration
-    speed=float(d.get('speed',1));factor=float(d.get('factor',2));targetfps=float(d.get('fps') or fps*factor)
+    speed=float(d.get('speed',1));factor=float(d.get('factor',2));targetfps=float(d.get('fps') or fps*factor)/speed if d['action']=='interpolate' else fps
     if not .25<=speed<=4 or not 1<=factor<=4 or not 1<=targetfps<=240:raise ValueError('Unsupported speed or target frame rate')
     c=sqlite3.connect(checkpoint/'frames.sqlite');c.row_factory=sqlite3.Row
     nominal=1/fps
@@ -99,7 +111,8 @@ def video(d,work,report):
         # At most one small segment plus the next interpolation boundary frame.
         seek=begin+info['firstPTS']-float(meta['format'].get('start_time',0))
         needed=last-first+(1 if d['action']=='interpolate' and last<info['frameCount'] else 0)
-        estimate=needed*int(video['width'])*int(video['height'])*16
+        multiplier=max(1,math.ceil(targetfps/fps)) if d['action']=='interpolate' else max(1,float(d.get('scale',4))**2)
+        estimate=round(needed*int(video['width'])*int(video['height'])*8*(1+multiplier))
         if shutil.disk_usage(checkpoint).free<estimate+16*1024*1024:raise ValueError('Insufficient temporary storage for the next segment; completed segments retained')
         media.run(media.ffmpeg(['-ss',str(seek),'-i',source,'-map','0:V:0','-frames:v',str(needed),'-fps_mode','passthrough',framefolder/'input-%06d.png']))
         frames=sorted(framefolder.glob('input-*.png'))
@@ -128,7 +141,9 @@ def video(d,work,report):
         if not codec:raise ValueError('Choose H.264, HEVC or FFV1')
         quality=int(d.get('quality',18))
         if not 0<=quality<=40:raise ValueError('Quality must be 0–40')
-        args=['-f','concat','-safe','0','-i',listing,'-frames:v',str(len(outputs)),'-fps_mode','vfr','-enc_time_base','1:1000000','-c:v',codec,'-pix_fmt','yuv420p']
+        args=['-f','concat','-safe','0','-i',listing,'-frames:v',str(len(outputs)),'-c:v',codec,'-pix_fmt','yuv420p']
+        if not variable or d['action']=='interpolate':args+=['-fps_mode','cfr','-r',str(targetfps if d['action']=='interpolate' else fps)]
+        else:args+=['-bf','0','-fps_mode','vfr','-enc_time_base','1:1000000','-bsf:v',f'setts=duration={max(.000001,segmentduration-outputs[-1][1])}/TB']
         if encoder!='ffv1':args+=['-crf',str(quality)]
         for field,option in [('color_space','-colorspace'),('color_transfer','-color_trc'),('color_primaries','-color_primaries')]:
             if video.get(field) not in (None,'unknown','reserved'):args+=[option,video[field]]
@@ -149,5 +164,28 @@ def video(d,work,report):
         plan=video_tools.review(dict(path=str(output),operation='speed',options={'speed':speed,'pitch':pitch}))
         speedwork=work/'speed';speedwork.mkdir();changed=video_tools.process(dict(id=plan['id']),speedwork,report)
         processed=next(p for p in Path(changed['output']).iterdir() if p.suffix=='.mkv');output.unlink();shutil.move(processed,output)
+    import hashlib
+    benchmark=dict(operation=d['action'],model=d.get('model'),sourceWidth=video['width'],sourceHeight=video['height'],backend=prefs['backend'],framesPerSecond=globalframes/max(.001,time.monotonic()-started),created=time.time())
+    models.save(models.home()/'benchmarks'/(hashlib.sha256(json.dumps(benchmark,sort_keys=True).encode()).hexdigest()+'.json'),benchmark)
     report(100)
-    return dict(output=str(folder),files=[output.name],message='Local AI video complete. Verified frames: '+str(globalframes)+'. SDR colour metadata and original audio/subtitle streams copied; inspect subjective quality/sync.',checkpoint=key)
+    return dict(output=str(folder),files=[output.name],message='Local AI video complete. Verified inference frames: '+str(globalframes)+('. Playback speed uses the existing Workbench: primary A/V re-encoded, extra audio/subtitles omitted; original unchanged.' if speed!=1 else '. SDR colour metadata and original audio/subtitle streams copied; inspect subjective quality/sync.'),checkpoint=key)
+
+
+def estimate(d):
+    meta=media.probe(d['path']);prefs=models.settings();fps=eval_rate(meta['video'].get('avg_frame_rate','0/1'));frames=round(meta['duration']*fps)
+    width=int(d.get('width') or meta['video']['width']*float(d.get('scale',2)));height=int(d.get('height') or meta['video']['height']*float(d.get('scale',2)))
+    if d['operation']=='interpolate':width=meta['video']['width'];height=meta['video']['height'];frames=round(meta['duration']*float(d.get('fps') or fps*float(d.get('factor',2)))/float(d.get('speed',1)))
+    active=max(1,round(prefs['segmentSeconds']*max(fps,float(d.get('fps') or fps))))
+    temporary=round(active*(meta['video']['width']*meta['video']['height']+width*height)*8)
+    matches=[]
+    for path in (models.home()/'benchmarks').glob('*.json'):
+        record=json.loads(path.read_text())
+        if record.get('operation')==d['operation'] and record.get('model')==d.get('model') and record.get('sourceWidth')==meta['video']['width'] and record.get('sourceHeight')==meta['video']['height'] and record.get('backend')==prefs['backend']:matches.append(record)
+    match=sorted(matches,key=lambda r:r['created'],reverse=True)[0] if matches else None
+    return dict(frames=frames,width=width,height=height,estimatedActiveFrameStorageBytes=temporary,estimatedSeconds=frames/match['framesPerSecond'] if match else None,explanation='Rough extrapolation from a matching local preview/job; storage estimate excludes compressed output and runtime/model caches.' if match else 'Processing time is unknown until a matching short inference preview is measured. Storage is a conservative active-frame estimate, excluding final output.')
+
+
+def eval_rate(value):
+    from fractions import Fraction
+    try:return float(Fraction(value))
+    except (ValueError,ZeroDivisionError):raise ValueError('Source frame rate is unavailable') from None

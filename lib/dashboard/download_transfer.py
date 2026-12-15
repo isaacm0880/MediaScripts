@@ -218,6 +218,13 @@ def workflow(paths,steps,work,report):
     results=[];source=next((p for p in paths if p.suffix.lower() in ('.mkv','.mp4','.mov','.webm')),None)
     for index,step in enumerate(steps):
         tool=step['tool'];options=step.get('options',{})
+        if tool=='ai':
+            import ai_tools
+            stage=work/('ai-workflow-'+str(index));stage.mkdir(exist_ok=True)
+            result=ai_tools.process({**options,'path':str(source),'task':uuid.uuid4().hex},stage,lambda n:report(dict(stage='AI workflow',percent=99)))
+            candidates=[p for p in Path(result['output']).iterdir() if p.suffix.lower() in ('.mkv','.mp4','.mov','.webm','.wav','.flac')]
+            if not candidates:raise ValueError('AI workflow produced no media')
+            results.extend(candidates);source=candidates[-1];continue
         if tool=='music':continue  # Indexed after publication, scoped to this new bundle.
         if source is None:raise ValueError('This workflow requires video')
         folder=work/('workflow-'+str(index));folder.mkdir(exist_ok=True)
