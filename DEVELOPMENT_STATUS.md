@@ -1,15 +1,53 @@
-# Development status — Phase 8B in progress
+# Development status — Phase 8B complete
 
-Backend milestone: persistent web-only switches default on for existing/new IDs;
-core Settings/queue protected, aliases respect parent state, disabled routes and
-web submissions/retries enforced. Existing queued/running jobs execute without
-availability checks. Three focused backend tests pass, including actual queued
-fixture completion across disable and restart, preserved preset/project data,
-cross-route submission enforcement and concurrent preference writes.
-Modules UI, navigation/handoff filtering and alias/core explanations are implemented.
-Focused registration/queue/legacy checks: 13 run, 12 passed, one opt-in VA-API skip.
-Next: installed browser smoke,
-documentation, issue #4, installation comparison and push. No Phase 8C work.
+Branch `pre`. Phase 8B adds persistent web enable/disable switches; Phase 8C is
+not started. No merge into main.
+
+Milestones:
+- `c1f959f` — atomic shared web preferences and HTTP-scoped submission/route guards.
+- `29b4c8b` — Modules Settings UI, navigation/handoff filtering and documentation.
+- Final verification checkpoint — installed smoke results and completion record.
+
+Settings → Modules lists every registered web tool, including legacy entries;
+core Settings/queue switches are locked on. Missing/new preferences default on.
+Aliases retain their own preference and require their main workspace. Disabled
+links explain the state and link to Modules settings. Disabled tools disappear
+from cards/selectors/handoffs. Missing dependencies are separately labelled.
+Preferences are stored in `media-tools/web-modules.json` under XDG_CONFIG_HOME,
+with atomic replacement and a cross-process merge lock; existing tool config,
+projects, presets and history are retained. Disabling does not stop existing jobs
+or owned workers. New HTTP submissions and retries/restarts are guarded, including
+cross-route and legacy API paths; worker execution and queued work remain ungated.
+Core history/status/cancel and existing download pause/resume stay available.
+
+Verification:
+- Focused run: 13 tests, 12 passed and one existing opt-in VA-API skip; subsequent
+  targeted backend checks passed after adding downloader retry/restart coverage.
+- Disposable workspace tests prove running/queued jobs finish after disable,
+  persistence/re-enable across restart, retained preset/project data, cross-route
+  and alias enforcement, concurrent switch merging, and protected core services.
+- ONE installed dashboard browser smoke passed at 1280px/375px: default navigation,
+  audio/image exports and batch/presets; module persistence, filtered navigation/
+  handoffs, core controls, disabled URLs/API, explanations, separate prerequisite
+  status and re-enable with existing preferences. No JavaScript page errors.
+- Python compilation, changed JavaScript syntax, installer syntax and whitespace
+  checks passed. Full regression was not repeated for this focused milestone.
+- Installed at `~/Custom/Scripts/media-tools`; all 13 changed managed files match
+  source byte for byte, including this status file. Existing installer backup/copy
+  rules cover these paths; no installer format changes were required.
+
+Limits: controls apply to the unified dashboard, not independent legacy converter
+servers, CLI/native desktop tools, or processing helpers inside accepted workflows.
+They are availability preferences, not a security sandbox. Other open dashboard
+tabs refresh within five seconds/on focus; server submission guards check current
+preferences immediately. Restart existing dashboard processes to load this code
+update after their work finishes. Malformed preference files require repair and
+keep core Settings/history accessible; preferences are not silently reset.
+
+No models downloaded, actual media collection accessed, system Python modified
+or desktop controls changed during tests. Installation/removal, external plugins,
+non-AI background removal and broader custom presets remain later milestones.
+Stop after Phase 8B. Do not begin 8C.
 
 # Development status — Phase 8A complete
 
