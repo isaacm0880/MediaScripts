@@ -117,6 +117,10 @@ class ColourHTTP(unittest.TestCase):
                 def api(tool,data):
                     with urlopen(Request(url+'/'+tool+'/api',json.dumps(data).encode(),headers={'Origin':url,'Content-Type':'application/json'}),timeout=20) as response:result=json.load(response)
                     self.assertNotIn('error',result);return result
+                background=next(m for m in api('settings',dict(action='modules'))['modules'] if m['id']=='background')
+                self.assertTrue(background['web_enabled']);self.assertTrue(background['availability']['available'])
+                model=next(d for d in background['availability']['dependencies'] if d['kind']=='model')
+                self.assertTrue(model['optional']);self.assertFalse(model['available'])
                 source_info=api('background',dict(action='source',path=str(source)))
                 self.assertEqual(source_info['colour'],'#ffffff')
                 payload=dict(path=str(source),method='colour',scope='global',colour='#ffffff',tolerance=0,feather=0)

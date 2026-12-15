@@ -311,7 +311,7 @@
     {
       "id": "background",
       "name": "Remove background",
-      "description": "Export a transparent PNG with a local U²-Net model. Requires the optional AI runtime.",
+      "description": "Remove plain backgrounds by colour, or use optional local AI. Export transparent PNG.",
       "icon": "M12 3a9 9 0 1 0 0 18V3M16 4l4 4M16 10l5 5M16 16l2 2",
       "category": "images",
       "navigation": true,
@@ -336,7 +336,7 @@
         {
           "kind": "model",
           "name": "u2net",
-          "optional": false
+          "optional": true
         }
       ],
       "transport": "media",

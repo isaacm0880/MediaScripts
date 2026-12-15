@@ -151,5 +151,6 @@ startup. It is **not** external plugin discovery, hot loading,
 installation/removal, or a sandbox for untrusted Python. Install source updates
 and restart the dashboard after registration changes; web switch changes apply
 without a restart. No automatic model or runtime installation occurs. Installation
-and removal, external plugins, non-AI background removal and broader presets remain
-later milestones.
+and removal, external plugins and broader presets remain later milestones.
+The Background module now has a colour mode using ImageMagick; its U²-Net model
+dependency is optional because it applies only to the existing AI mode.

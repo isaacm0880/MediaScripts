@@ -6,7 +6,8 @@ alpha multiplication. Sampling reads oriented full-resolution source pixels.
 Existing no-method/AI payloads keep their U²-Net dispatch. Six focused checks pass,
 including a real Python -S/no-AI-runtime render, queue/folder/module integration,
 alpha/feather/pixel tests and explicitly mocked legacy AI dispatch.
-Next: page controls, zoom/comparison, registry diagnostics, installed browser test,
+Page controls, zoom/comparison and optional-AI registry diagnostics are implemented.
+Ten focused backend/registry tests passed. Next: installed browser test,
 documentation and issue #4, final installed comparison and push. No Phase 8D work.
 
 # Development status — Phase 8B complete

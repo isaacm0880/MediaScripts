@@ -366,8 +366,8 @@ These are unified-dashboard web controls. CLI/native desktop tools and independe
 legacy converter servers remain unchanged; web launchers opening the unified
 dashboard respect its switches. The switches are not a security sandbox and do
 not disable processing helpers reused inside an already accepted workflow.
-Installation/removal, external plugins, non-AI background removal and broader
-custom presets remain later milestones.
+Installation/removal, external plugins and broader custom presets remain later
+milestones. Colour-based background removal is available in Phase 8C.
 
 ### Shared settings
 
@@ -463,8 +463,37 @@ searches quality up to the selected ceiling. Impossible targets fail without
 publishing a file. Preview renders a temporary export and shows its dimensions,
 size and a before/after comparison at up to 900 pixels.
 
-**Remove background** runs U²-Net locally on CPU and combines the predicted
-mask with existing transparency. No model is downloaded. Supply trusted
+**Remove background** offers **Colour-based removal · no AI** and the existing
+optional **AI · U²-Net** mode. Colour-based removal needs only ImageMagick and
+works best with plain backgrounds:
+
+1. Browse/drop an image, then choose **Load image / pick colour**. Click the
+   Original image to select a background colour and starting point, or enter
+   a `#RRGGBB` colour/use the colour picker.
+2. Adjust tolerance (0–100%) and edge feathering (0–50 source pixels).
+   **Contiguous** removes only matching pixels connected to the selected point;
+   **Global** removes matching colours throughout the image, including any
+   matching subject details. A nonmatching starting point reports an error.
+3. Choose **Preview result** for the checkerboard Original/Result comparison.
+   Fit/2×/4×/8× zoom and scrolling magnify the preview (capped at 900 pixels),
+   while point sampling reads the oriented full-resolution source. Preview again
+   after edits; **Reset colour controls** restores defaults and shows the original.
+4. **Queue transparent PNG** uses the shared queue and Background export folder.
+   Output keeps the oriented source dimensions; existing transparency is
+   multiplied by the feathered mask, so transparent pixels stay transparent.
+   Originals and existing exports are retained; name collisions get a new name.
+
+Colour tolerance uses ImageMagick RGB fuzz matching; feathering blurs the
+selection mask. This is not semantic subject detection or brush editing. Hair,
+complex backgrounds, similarly coloured subjects and colour spill may need AI
+or a dedicated editor. Multi-frame files use their first frame. Colour controls
+are saved with utility preferences and existing queue presets; old jobs/presets
+without a mode field retain AI behaviour. The existing Background module switch
+controls both modes; missing AI weights do not make the colour mode unavailable.
+
+The **AI** selection runs U²-Net locally on CPU and combines the predicted mask
+with existing transparency. It still needs its optional model/runtime; selecting
+it does not install anything. No model is downloaded. Supply trusted
 `u2net.onnx` in `~/.u2net/` or `~/.u2net/models/u2net/`, or point
 `U2NET_HOME` at the model directory. The optional interpreter needs NumPy,
 Pillow and ONNX Runtime. For example, with uv in Fish:

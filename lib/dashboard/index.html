@@ -13,6 +13,12 @@ h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.05em;margin:0 0 24px}h2{font-
 svg{width:34px;height:34px;stroke:var(--accent);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;padding:5px;background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:9px}
 strong,p{grid-column:1/-1}strong{font-size:18px;letter-spacing:-.4px;margin-top:6px}p{color:#adb9c0;line-height:1.55;margin:0;overflow-wrap:anywhere}
 i{font:20px system-ui;color:#829095}iframe{border:none;width:100%;height:calc(100dvh - 68px);display:block}[hidden]{display:none!important}
+#pair.backgroundComparison{align-items:flex-start}
+.backgroundComparison .previewViewport{max-height:480px;overflow:auto;background:repeating-conic-gradient(#333 0 25%,#555 0 50%) 0/20px 20px}
+.previewSurface{position:relative}.backgroundComparison .previewSurface{width:calc(100% * var(--preview-zoom,1))}
+#pair.backgroundComparison img{margin:0;max-width:none}.colourPicking #before{cursor:crosshair}
+#bgMarker{position:absolute;transform:translate(-50%,-50%);pointer-events:none;color:#ff4242;text-shadow:1px 1px white,-1px -1px white;font:bold 24px monospace;line-height:1}
+@media(max-width:630px){#pair.backgroundComparison>div{flex-basis:100%}}
 #pair>div{flex:1;min-width:0}#pair img{display:block;width:100%;margin-top:8px;background:repeating-conic-gradient(#333 0 25%,#555 0 50%) 0/20px 20px}audio,textarea{width:100%}#track{max-width:100%;flex:1}#encoding{flex-wrap:wrap}summary{cursor:pointer}textarea,select,input,button{background:#242a2d;color:inherit;border:1px solid #41494e;border-radius:9px;padding:12px;font:inherit;min-width:0}
 input:not([type=checkbox]){width:100%}input{accent-color:#b2f581}button{cursor:pointer;font-weight:600;white-space:nowrap}button:hover{border-color:#b2f581}
 .primary{background:#b2f581;color:#172111}section{max-width:760px;margin:auto}label,section p,.row{display:block;margin:18px 0}
@@ -68,10 +74,23 @@ input[role=switch]:disabled{opacity:.45;cursor:default}input[role=switch]:focus-
 <label id="pngNativeLabel"><input id="pngNative" checked type="checkbox"> Use original PNG converter (GIMP visible composite, content detection and shared PNG configuration)</label>
 <label><input id="strip" checked type="checkbox"> Strip metadata</label>
 </div>
+<div id="backgroundFields" hidden>
+<label>Removal mode<select id="bgMethod"><option value="colour" selected>Colour-based removal · no AI</option><option value="ai">AI · U²-Net (optional local model/runtime)</option></select></label>
+<p id="bgModeHelp">Colour-based removal works best with plain backgrounds. Load the image, then click Original to choose a colour and starting point.</p>
+<div id="colourControls">
+<div class="row"><label>Colour (#RRGGBB)<input id="bgColour" value="#ffffff" maxlength="7" spellcheck="false"></label><label>Colour picker<input id="bgSwatch" type="color" value="#ffffff"></label></div>
+<div class="row"><label>Tolerance (%)<input id="bgTolerance" type="number" min="0" max="100" step="0.1" value="10"></label><label>Edge feathering (source pixels)<input id="bgFeather" type="number" min="0" max="50" step="0.5" value="0"></label></div>
+<label>Removal area<select id="bgScope"><option value="contiguous">Contiguous · connected to the selected point</option><option value="global">Global · matching colours throughout the image</option></select></label>
+<div class="row"><button id="bgLoad">Load image / pick colour</button><button id="bgReset">Reset colour controls</button></div>
+<p id="bgPointInfo">Starting point: top-left. Click Original to choose another point.</p>
+</div>
+<label>Preview zoom<select id="bgZoom"><option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+<p id="bgPreviewStatus" role="status">Preview is capped at 900 pixels; export keeps the original dimensions.</p>
+</div>
 <label id="coverFields" hidden><input id="coverCrop" type="checkbox"> Square centre crop · JPEG (off: original dimensions, PNG)</label>
 <div id="comparison" hidden>
 <button id="preview">Preview result</button>
-<div class="row" id="pair" hidden><div>Before<img id="before" alt="Original"></div><div>After<img id="after" alt="Output"></div></div>
+<div class="row" id="pair" hidden><div>Original<div class="previewViewport"><div class="previewSurface"><img id="before" alt="Original"><span id="bgMarker" hidden aria-hidden="true">+</span></div></div></div><div>Result<div class="previewViewport"><div class="previewSurface"><img id="after" alt="Output"></div></div></div></div>
 </div>
 <div id="audioFields" hidden>
 <div class="row"><button id="tracks">Read tracks</button><select id="track" aria-label="Audio stream"><option value="0">First track</option></select><button id="listen">Preview 15s</button></div>
@@ -354,12 +373,13 @@ function route(){
   if(legacyResolve){frame.src='/resolve/'}
   frame.hidden=false
  }else if(id!=='home'&&id!=='settings'){
+  $('backgroundFields').hidden=id!=='background';$('pair').classList.toggle('backgroundComparison',id==='background');paintBackgroundMode();
   $('coverFields').hidden=id!=='cover';$('imageFields').hidden=id!=='image';$('comparison').hidden=!['image','background','cover'].includes(id);$('pair').hidden=true;
   const media=exporters().includes(id);$('audioFields').hidden=id!=='audio';
   $('utility').hidden=false;$('heading').textContent=tools[id][0];$('description').textContent=tools[id][1];
   $('files').hidden=!media;$('fuzz').hidden=id!=='trim';$('rpc').hidden=id!=='presence';
   $('exportActions').hidden=id==='presence';
-  $('run').textContent=media?'Queue export':id==='presence'?'Save & start':'Enable fix';
+  $('run').textContent=id==='background'?'Queue transparent PNG':media?'Queue export':id==='presence'?'Save & start':'Enable fix';
   $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
   paint();outputHint();if(id==='presence')refresh();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
  }
@@ -414,8 +434,9 @@ for(const id of ['presence','keyboard'])$(id+'Toggle').onchange=async()=>{
  }catch(e){$(id+'Error').textContent=e.message}
  finally{desktopBusy.delete(id);await refresh()}
 };
-const fields=['width','height','aspect','strip','quality','imageFormat','pngNative','coverCrop','limit','audioFormat','bitrate','channels','rate','metadata','tolerance'];
+const fields=['width','height','aspect','strip','quality','imageFormat','pngNative','coverCrop','limit','audioFormat','bitrate','channels','rate','metadata','tolerance','bgMethod','bgColour','bgTolerance','bgFeather','bgScope'];
 function options(id){
+ if(id==='background')return {method:$('bgMethod').value,colour:$('bgColour').value,tolerance:$('bgTolerance').value,feather:$('bgFeather').value,scope:$('bgScope').value,...(state('background').bgPoint||{x:0,y:0})};
  if(id==='cover')return {square:$('coverCrop').checked};
  if(id==='image')return {native:$('pngNative').checked,format:$('imageFormat').value,width:$('width').value,height:$('height').value,lock:$('aspect').checked,strip:$('strip').checked,quality:$('quality').value,limit:$('lossy').hidden?'':$('limit').value};
  if(id==='audio')return {track:$('track').value,format:$('audioFormat').value,bitrate:$('bitrate').value,channels:$('channels').value,rate:$('rate').value,metadata:$('metadata').checked};
@@ -424,7 +445,8 @@ function options(id){
 function adjust(){
  $('pngNativeLabel').hidden=$('imageFormat').value!=='png';
  $('lossy').hidden=!['jpg','webp','avif'].includes($('imageFormat').value);
- $('pair').hidden=true;
+ if(current!=='background')$('pair').hidden=true;else backgroundChanged();
+ paintBackgroundMode();
  const fmt=$('audioFormat').value;
  $('encoding').hidden=fmt==='copy';$('kbps').hidden=['wav','flac'].includes(fmt);
  for(const o of $('rate').options)o.disabled=fmt==='opus'&&!['source','48000'].includes(o.value);
@@ -433,12 +455,14 @@ function adjust(){
 $('preview').onclick=()=>task(async(id,s)=>{
  const r=await request(id,{action:'preview',path:s.path,...options(id)});
  if(current===id){
-  $('before').src=r.before;$('after').src=r.after;$('pair').hidden=false
+  $('before').src=r.before;$('after').src=r.after;$('pair').hidden=false;
+  if(id==='background'){const [width,height]=r.dimensions.split('x').map(Number);s.bgMeta={width,height};s.bgSource=s.path.trim();s.bgOriginal=r.before;s.bgPoint??={x:0,y:0};updateBackgroundPoint();$('bgPreviewStatus').textContent='Preview ready. Zoom magnifies this 900-pixel preview; export keeps the original dimensions.'}
  }
  return r.dimensions+' · '+(r.size/1024).toFixed(1)+' KiB'
 });
 function resetPreview(){
  $('pair').hidden=true;
+ if(current==='background'){const s=state('background');delete s.bgMeta;delete s.bgPoint;delete s.bgOriginal;delete s.bgSource;$('bgMarker').hidden=true;$('bgPointInfo').textContent='Starting point: top-left. Load the image to choose another point.';$('bgPreviewStatus').textContent='Load the image or preview the result.'}
  $('sample').pause();$('sample').hidden=true;
  $('track').replaceChildren(new Option('First track','0'))
 }
@@ -451,6 +475,52 @@ $('listen').onclick=()=>task(async(id,s)=>{
  const r=await request(id,{action:'preview',path:s.path,...options(id)});
  $('sample').src=r.src;$('sample').hidden=false;return 'Preview ready.'
 });
+function paintBackgroundMode(){
+ const colour=$('bgMethod').value==='colour';$('colourControls').hidden=!colour;
+ $('bgModeHelp').textContent=colour?'Colour-based removal works best with plain backgrounds. Click Original to choose a colour and starting point. Global removal affects matching colours everywhere, including the subject.':'AI mode uses the existing local U²-Net model and optional AI runtime. No model is downloaded.';
+ $('pair').classList.toggle('colourPicking',current==='background'&&colour);
+ updateBackgroundPoint()
+}
+function updateBackgroundPoint(){
+ const s=state('background'),point=s.bgPoint||{x:0,y:0};
+ $('bgMarker').hidden=current!=='background'||$('bgMethod').value!=='colour'||!s.bgMeta;
+ if(s.bgMeta){
+  $('bgMarker').style.left=(point.x*100)+'%';$('bgMarker').style.top=(point.y*100)+'%';
+  const px=Math.min(s.bgMeta.width-1,Math.floor(point.x*s.bgMeta.width)),py=Math.min(s.bgMeta.height-1,Math.floor(point.y*s.bgMeta.height));
+  $('bgPointInfo').textContent='Starting point: '+px+', '+py+' in '+s.bgMeta.width+' × '+s.bgMeta.height+' source pixels.'
+ }
+}
+function backgroundChanged(){
+ if(/^#[0-9a-f]{6}$/i.test($('bgColour').value))$('bgSwatch').value=$('bgColour').value;
+ $('bgPreviewStatus').textContent='Settings changed. Preview the result before export.'
+}
+function showBackgroundSource(r,s){
+ s.bgSource=s.path.trim();s.bgMeta={width:r.width,height:r.height};s.bgPoint={x:r.x,y:r.y};
+ $('bgColour').value=$('bgSwatch').value=r.colour;
+ if(r.before){s.bgOriginal=r.before;$('before').src=$('after').src=r.before;$('pair').hidden=false}
+ updateBackgroundPoint();backgroundChanged();
+ if(r.alpha===0)$('bgPointInfo').textContent+=' This pixel is already transparent; choose a visible background if needed.'
+}
+$('bgLoad').onclick=()=>task(async(id,s)=>{
+ const r=await request(id,{action:'source',path:s.path.trim(),x:0,y:0});showBackgroundSource(r,s);preferences(false);
+ return 'Original loaded. Click it to select a background colour and point, then preview.'
+});
+$('before').onclick=e=>{
+ if(current!=='background'||$('bgMethod').value!=='colour')return;
+ const s=state('background');if(!s.bgMeta||s.bgSource!==s.path.trim())return;
+ const rect=e.currentTarget.getBoundingClientRect(),x=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)),y=Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height));
+ task(async(id,s)=>{const r=await request(id,{action:'sample',path:s.path.trim(),x,y});showBackgroundSource(r,s);preferences(false);return 'Selected '+r.colour+' at '+r.pixelX+', '+r.pixelY+'. Preview to update the result.'})
+};
+$('bgColour').oninput=backgroundChanged;
+$('bgSwatch').oninput=()=>{$('bgColour').value=$('bgSwatch').value;backgroundChanged()};
+$('bgSwatch').onchange=()=>preferences(false);
+$('bgZoom').onchange=()=>{$('pair').style.setProperty('--preview-zoom',$('bgZoom').value)};
+$('bgReset').onclick=()=>{
+ $('bgColour').value=$('bgSwatch').value='#ffffff';$('bgTolerance').value='10';$('bgFeather').value='0';$('bgScope').value='contiguous';$('bgZoom').value='1';$('bgZoom').onchange();
+ const s=state('background');s.bgPoint={x:0,y:0};
+ if(s.bgOriginal&&s.bgSource===s.path.trim()){$('before').src=$('after').src=s.bgOriginal;$('pair').hidden=false}
+ updateBackgroundPoint();$('bgPreviewStatus').textContent='Colour controls reset; original shown. Preview again before export.';preferences(false)
+};
 async function preferences(load){
  try{
   const settings=Object.fromEntries(fields.map(k=>[k,$(k).type==='checkbox'?$(k).checked:$(k).value]));
