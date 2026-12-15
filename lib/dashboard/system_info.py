@@ -20,10 +20,31 @@ def ai_python():
     return os.getenv("MEDIA_AI_PYTHON") or (str(local) if local.is_file() else str(scenes) if scenes.is_file() else sys.executable)
 
 
+def command_paths(names):
+    """Shared cheap executable diagnostics; never execute a tool or install it."""
+    return {name: shutil.which(name) or 'Missing' for name in names}
+
+
+def dependency_status(dependency):
+    import importlib.util
+    kind, name = dependency['kind'], dependency['name']
+    if kind == 'command':
+        detail = command_paths([name])[name]
+        return dict(available=detail != 'Missing', detail=detail)
+    if kind == 'python':
+        try:
+            available = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            available = False
+        return dict(available=available, detail='Available' if available else 'Missing Python package')
+    path = model()
+    return dict(available=bool(path), detail=str(path) if path else 'No local model; explicit installation required')
+
+
 def inspect():
     import importlib.util
     names = "ffmpeg ffprobe magick kdialog gimp dwebp avifdec vainfo qdbus6".split()
-    info = {name: shutil.which(name) or "Missing" for name in names}
+    info = command_paths(names)
     info['Music tagging'] = 'Mutagen available' if importlib.util.find_spec('mutagen') else 'Install python-mutagen'
     import scene_models
     info['Scene optional Python']=scene_models.python()

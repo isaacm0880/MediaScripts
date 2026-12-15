@@ -1,0 +1,737 @@
+{
+  "schema_version": 1,
+  "categories": [
+    {
+      "id": "video",
+      "name": "Video",
+      "color": "#b2f581"
+    },
+    {
+      "id": "images",
+      "name": "Images & artwork",
+      "color": "#8ed7ff"
+    },
+    {
+      "id": "audio",
+      "name": "Audio",
+      "color": "#ffbf86"
+    },
+    {
+      "id": "resolve",
+      "name": "Resolve utilities",
+      "color": "#c7afff"
+    }
+  ],
+  "modules": [
+    {
+      "id": "ai",
+      "name": "Local AI Toolkit",
+      "description": "Optional local models, captions and media restoration.",
+      "icon": "M9 3h6v4h4v10h-4v4H9v-4H5V7h4z",
+      "category": "video",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/ai/",
+      "adapter": "workspace",
+      "route": true,
+      "queue": true,
+      "exporter": false,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "backend": "ai_tools",
+      "page": "ai.html",
+      "serve": true,
+      "handoff": "accept",
+      "pause": true,
+      "transport": null
+    },
+    {
+      "id": "downloader",
+      "name": "Media Downloader",
+      "description": "Review links, choose streams and manage resumable downloads.",
+      "icon": "M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4",
+      "category": "video",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/downloader/",
+      "adapter": "workspace",
+      "route": true,
+      "queue": true,
+      "exporter": false,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "aria2c",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "yt-dlp",
+          "optional": true
+        }
+      ],
+      "backend": "downloader",
+      "page": "downloader.html",
+      "serve": true,
+      "transport": null
+    },
+    {
+      "id": "scenepack",
+      "name": "Scenepack Studio",
+      "description": "Review scenes, arrange characters and export confirmed clips.",
+      "icon": "M3 4h18v16H3zM8 4v16M16 4v16",
+      "category": "video",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/scenepack/",
+      "adapter": "workspace",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "backend": "scenepack",
+      "page": "scenepack.html",
+      "serve": true,
+      "handoff": "load",
+      "pause": true,
+      "assets": {
+        "characters.js": "scene_characters.js"
+      },
+      "transport": null
+    },
+    {
+      "id": "video",
+      "name": "Video Workbench",
+      "description": "Compress, join, remux, manage streams and prepare editing media.",
+      "icon": "M3 4h18v16H3zM8 8l8 4-8 4z",
+      "category": "video",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/video/",
+      "adapter": "workspace",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "backend": "video_tools",
+      "page": "video_tools.html",
+      "serve": true,
+      "handoff": "load",
+      "transport": null
+    },
+    {
+      "id": "crop",
+      "name": "Framecut",
+      "description": "Detect black bars and crop to a preset or custom frame.",
+      "icon": "M6 2v16h16M2 6h16v16",
+      "category": "video",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/crop/",
+      "adapter": "framecut",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "handoff": "analyse",
+      "transport": "video"
+    },
+    {
+      "id": "convert",
+      "name": "FrameConvert",
+      "description": "Convert video formats or choose the DaVinci Resolve preset.",
+      "icon": "M3 7h17l-4-4M21 17H4l4 4",
+      "category": "video",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/convert/",
+      "adapter": "frameconvert",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "handoff": "load",
+      "transport": "video"
+    },
+    {
+      "id": "image",
+      "name": "Image converter",
+      "description": "Resize and compress a still image to a format or file size.",
+      "icon": "M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5",
+      "category": "images",
+      "navigation": true,
+      "view": "utility",
+      "url": "/image/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "magick",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "gimp",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "dwebp",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "avifdec",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "file",
+          "optional": true
+        }
+      ],
+      "transport": "media"
+    },
+    {
+      "id": "background",
+      "name": "Remove background",
+      "description": "Export a transparent PNG with a local U²-Net model. Requires the optional AI runtime.",
+      "icon": "M12 3a9 9 0 1 0 0 18V3M16 4l4 4M16 10l5 5M16 16l2 2",
+      "category": "images",
+      "navigation": true,
+      "view": "utility",
+      "url": "/background/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "magick",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        },
+        {
+          "kind": "model",
+          "name": "u2net",
+          "optional": false
+        }
+      ],
+      "transport": "media"
+    },
+    {
+      "id": "trim",
+      "name": "Trim image",
+      "description": "Remove uniform edges and save the first frame as PNG.",
+      "icon": "M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z",
+      "category": "images",
+      "navigation": true,
+      "view": "utility",
+      "url": "/trim/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "magick",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "transport": "media"
+    },
+    {
+      "id": "cover",
+      "name": "Cover tools",
+      "description": "Extract embedded artwork as PNG or square-crop to JPEG, with a preview.",
+      "icon": "M3 3h18v18H3zM18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M12 12h.1",
+      "category": "images",
+      "navigation": true,
+      "view": "utility",
+      "url": "/cover/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "redirect": true,
+      "transport": "media"
+    },
+    {
+      "id": "music",
+      "name": "Music Manager",
+      "description": "Browse libraries, review tags and organise music.",
+      "icon": "M4 4h16v16H4zM8 14V8l8-1v7",
+      "category": "audio",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/music/",
+      "adapter": "workspace",
+      "route": true,
+      "queue": true,
+      "exporter": false,
+      "export_folder": false,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "fpcalc",
+          "optional": true
+        },
+        {
+          "kind": "python",
+          "name": "mutagen",
+          "optional": false
+        }
+      ],
+      "backend": "music",
+      "page": "music.html",
+      "handoff": "accept",
+      "pause": true,
+      "assets": {
+        "enrich.js": "music_enrich.js",
+        "manage.js": "music_manage.js"
+      },
+      "transport": null
+    },
+    {
+      "id": "studio",
+      "name": "Audio Studio",
+      "description": "Edit waveforms, audition effects and review silence.",
+      "icon": "M2 10v4M6 6v12M10 2v20M14 7v10M18 4v16M22 10v4",
+      "category": "audio",
+      "navigation": true,
+      "view": "iframe",
+      "url": "/studio/",
+      "adapter": "workspace",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "backend": "studio",
+      "page": "studio.html",
+      "serve": true,
+      "handoff": "load",
+      "pause": true,
+      "transport": "media"
+    },
+    {
+      "id": "audio",
+      "name": "Audio extractor",
+      "description": "Listen to individual tracks, convert audio or copy a stream.",
+      "icon": "M3 12h3l3-8 5 16 3-8h4",
+      "category": "audio",
+      "navigation": true,
+      "view": "utility",
+      "url": "/audio/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": true,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "transport": "media"
+    },
+    {
+      "id": "presence",
+      "name": "Resolve desktop controls",
+      "description": "Discord Presence and the KDE keyboard shortcut fix.",
+      "icon": "M2 12h5l3-8 4 16 3-8h5",
+      "category": "resolve",
+      "navigation": true,
+      "view": "utility",
+      "url": "/presence/",
+      "adapter": "desktop",
+      "route": true,
+      "queue": false,
+      "exporter": false,
+      "export_folder": false,
+      "dependencies": [],
+      "redirect": true,
+      "transport": null
+    },
+    {
+      "id": "resolve",
+      "name": "Resolve Converter",
+      "description": "Prepare footage for editing or fix missing audio.",
+      "icon": "M3 4h18v16H3zM9 8l7 4-7 4z",
+      "category": null,
+      "navigation": false,
+      "view": "alias",
+      "url": "/resolve/",
+      "adapter": "frameconvert",
+      "route": true,
+      "queue": true,
+      "exporter": false,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "alias": "convert",
+      "transport": "video"
+    },
+    {
+      "id": "png",
+      "name": "Image to PNG",
+      "description": "Convert images and GIMP projects to PNG.",
+      "icon": "M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1",
+      "category": null,
+      "navigation": false,
+      "view": "alias",
+      "url": "/png/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": false,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "file",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "magick",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "gimp",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "dwebp",
+          "optional": true
+        },
+        {
+          "kind": "command",
+          "name": "avifdec",
+          "optional": true
+        }
+      ],
+      "alias": "image",
+      "redirect": true,
+      "transport": "media"
+    },
+    {
+      "id": "square",
+      "name": "Square cover",
+      "description": "Centre-crop embedded artwork to a square JPEG.",
+      "icon": "M3 3h18v18H3zM10 15V8l6-1v7M10 15a2 2 0 1 1-2-2h2",
+      "category": null,
+      "navigation": false,
+      "view": "alias",
+      "url": "/square/",
+      "adapter": "media",
+      "route": true,
+      "queue": true,
+      "exporter": false,
+      "export_folder": true,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "ffmpeg",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "ffprobe",
+          "optional": false
+        },
+        {
+          "kind": "command",
+          "name": "kdialog",
+          "optional": true
+        }
+      ],
+      "alias": "cover",
+      "redirect": true,
+      "transport": "media"
+    },
+    {
+      "id": "keyboard",
+      "name": "Keyboard fix",
+      "description": "Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.",
+      "icon": "M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10",
+      "category": null,
+      "navigation": false,
+      "view": "alias",
+      "url": "/keyboard/",
+      "adapter": "desktop",
+      "route": true,
+      "queue": false,
+      "exporter": false,
+      "export_folder": false,
+      "dependencies": [
+        {
+          "kind": "command",
+          "name": "qdbus6",
+          "optional": false
+        }
+      ],
+      "alias": "presence",
+      "redirect": true,
+      "transport": null
+    },
+    {
+      "id": "queue",
+      "name": "Processing queue",
+      "description": "Shared processing queue and history.",
+      "icon": "",
+      "category": null,
+      "navigation": false,
+      "view": "internal",
+      "url": "/queue/",
+      "adapter": "internal",
+      "route": true,
+      "queue": false,
+      "exporter": false,
+      "export_folder": false,
+      "dependencies": [],
+      "transport": null,
+      "selector": "Queue & history"
+    },
+    {
+      "id": "settings",
+      "name": "Export folders",
+      "description": "Shared settings and diagnostics.",
+      "icon": "",
+      "category": null,
+      "navigation": false,
+      "view": "internal",
+      "url": "/settings/",
+      "adapter": "desktop",
+      "route": true,
+      "queue": false,
+      "exporter": false,
+      "export_folder": false,
+      "dependencies": [],
+      "transport": null,
+      "selector": "Settings"
+    },
+    {
+      "id": "download_audio",
+      "name": "Downloader audio",
+      "description": "Audio download folder override.",
+      "icon": "",
+      "category": null,
+      "navigation": false,
+      "view": "internal",
+      "url": "/download_audio/",
+      "adapter": "internal",
+      "route": false,
+      "queue": false,
+      "exporter": false,
+      "export_folder": true,
+      "dependencies": [],
+      "transport": null
+    }
+  ]
+}
