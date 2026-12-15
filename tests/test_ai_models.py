@@ -50,5 +50,8 @@ class Models(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'storage'):models.install('fixture',True)
         with self.assertRaises(ValueError):models.settings({'backend':'cuda'})
         models.settings({'threads':2});self.assertEqual(models.settings()['threads'],2)
+        import types
+        with patch('importlib.util.find_spec',return_value=None),patch('system_info.ai_python',return_value='/optional/python'),patch('ai_models.Path.is_file',return_value=True),patch('ai_models.sp.run',return_value=types.SimpleNamespace(returncode=0)):
+            self.assertEqual(models.worker_python(),'/optional/python')
 
 if __name__=='__main__':unittest.main()

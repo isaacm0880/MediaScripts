@@ -19,6 +19,7 @@ class PixelPipeline(unittest.TestCase):
         media.run(media.ffmpeg(['-f','lavfi','-i','testsrc2=s=160x90:r=12:d=2','-f','lavfi','-i','sine=d=2','-c:v','libx264','-c:a','aac',self.source]))
         models.settings({'segmentSeconds':1})
         p=patch('ai_pixels.models.require',return_value=self.root);p.start();self.addCleanup(p.stop)
+        runtime=patch('ai_pixels.models.executable',return_value='/mocked-neural-runtime');runtime.start();self.addCleanup(runtime.stop)
     def test_upscale_segments_and_audio_copy(self):
         from PIL import Image
         def mocked_neural(source,target,key,options):
@@ -56,6 +57,8 @@ class PixelPipeline(unittest.TestCase):
             self.assertEqual(len(calls),12)
             resumed=self.root/'resumed';resumed.mkdir();result=pixels.video(data,resumed,lambda p:None)
         self.assertEqual(len(calls),24);media.decode(Path(result['output'])/'processed.mkv',expected_frames=24)
+        models.settings({'segmentSeconds':2});changed=self.root/'changed';changed.mkdir()
+        with self.assertRaisesRegex(ValueError,'settings or pipeline version changed'):pixels.video(data,changed,lambda p:None)
     def test_interpolation_counts_and_scene_gate(self):
         from PIL import Image
         calls=[]

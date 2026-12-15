@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Local AI Toolkit
+Comment=Optional local AI models and editing workflows in MediaScripts
+Exec="/home/isaac/Custom/Scripts/media-tools/bin/media-tools-ai"
+Icon=applications-science
+Terminal=true
+Categories=X-MediaTools;
+StartupNotify=true

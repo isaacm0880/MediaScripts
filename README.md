@@ -6,6 +6,7 @@ A collection of Bash tools designed for KDE Plasma 6 on CachyOS/Arch Linux. Use 
 
 | Tool | Purpose | Typical output |
 | --- | --- | --- |
+| `media-tools-ai` | Optional local AI models, editable captions, stems, restoration and recoverable workflows | Subtitles, audio, images and video |
 | `media-downloader` | Local yt-dlp Downloader workspace with persistent queue, format review and workflows | Video/audio bundles |
 | `media-tools-web` | Local dashboard with queue, batch presets, audio and image tools | Video, audio or images |
 | `framecut` | Preview and crop videos in a local browser | Cropped video |
@@ -686,3 +687,25 @@ installation and updates.
 
 [Downloader guide and Parabolic comparison](docs/downloader.md) ·
 [Phase 6 verification and limitations](docs/phase-6-final-audit.md).
+
+## Local AI Toolkit (Phase 7)
+
+Open **Local AI Toolkit** in the dashboard or KDE launcher (`bin/media-tools-ai`).
+Models are optional and installed only with explicit buttons after sizes/licences
+are displayed. Existing compatible models can be verified and reused. Runtime
+installation stays isolated and never changes system Python packages.
+
+The workspace provides editable local Whisper captions and subtitle exports,
+Demucs stems and RNNoise speech enhancement, tiled image/video upscaling, cut-aware
+frame interpolation, existing/optional foreground masks and manual aligned face
+restoration. Saved workflows support upscaling → interpolation → Resolve PCM, or
+vocals → Whisper → SRT. Shared history, presets and tool handoffs remain available.
+
+CPU is the default and the verified inference backend. Vulkan is explicit and
+requires a compatible native build; no AMD/ROCm inference or GPU-stability claim
+is made. No weights ship in the repository or installer. Model-specific limits,
+licences and untested adapters are documented, including HDR/VFR/face restrictions.
+
+[Local AI guide and runtime setup](docs/local-ai.md) ·
+[Phase 7 requirements audit and verification](docs/phase-7-final-audit.md).
+Docker and multi-user hosting remain deferred.

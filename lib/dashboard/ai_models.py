@@ -195,7 +195,7 @@ def catalog():
     models=[];records=registry()
     for key,spec in CATALOG.items():
         path=location(key);files=spec['files'];present=all((path/f['name']).is_file() for f in files)
-        models.append(dict(key=key,**spec,bytes=sum(f['bytes'] for f in files),storage=sum(p.stat().st_size for p in path.glob('*') if p.is_file()) if path.is_dir() else 0,installed=present,path=str(path),verified=records.get(key,{}).get('verified'),owned=records.get(key,{}).get('owned',False)))
+        models.append(dict(key=key,**spec,bytes=sum(f['bytes'] for f in files),storage=sum(p.stat().st_size for f in files for p in (path/f['name'],path/(f['name']+'.part')) if p.is_file()) if path.is_dir() else 0,installed=present,path=str(path),verified=records.get(key,{}).get('verified'),owned=records.get(key,{}).get('owned',False)))
     import system_info
     legacy=system_info.model()
     if legacy:
@@ -216,5 +216,27 @@ def diagnostics():
         result['ONNXRuntime']=check.stdout.strip() if check.returncode==0 else 'Optional shared ONNX runtime missing'
     except (OSError,sp.TimeoutExpired):result['ONNXRuntime']='Optional shared ONNX runtime unavailable'
     result['stemRuntime']=str(Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share')/'media-tools/ai-stems/bin/python')
+    for family,packages in [('ai-asr',['sherpa-onnx','faster-whisper','ctranslate2']),('ai-stems',['torch','torchaudio','demucs','pillow'])]:
+        python=Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share')/'media-tools'/family/'bin/python'
+        if not python.is_file():result[family]='Not installed; optional explicit setup'
+        else:
+            code='import importlib.metadata as m;print("; ".join(n+"="+m.version(n) for n in '+repr(packages)+'))'
+            try:
+                check=sp.run([python,'-c',code],capture_output=True,text=True,timeout=8);result[family]=check.stdout.strip() if check.returncode==0 else 'Runtime package metadata incomplete; use explicit setup/repair'
+            except (OSError,sp.TimeoutExpired):result[family]='Runtime metadata unavailable'
     result['backendScope']='NCNN: CPU or explicit Vulkan. ONNX and Demucs adapters: CPU. Native Whisper GPU requires a suitable user-supplied build.'
     return result
+
+
+def worker_python():
+    """Use an isolated Pillow-capable worker when the dashboard Python lacks it."""
+    import importlib.util,sys,system_info
+    if importlib.util.find_spec('PIL'):return sys.executable
+    data=Path(os.getenv('XDG_DATA_HOME') or Path.home()/'.local/share')/'media-tools'
+    for candidate in (system_info.ai_python(),str(data/'ai-stems/bin/python'),str(data/'scenes/bin/python')):
+        if not Path(candidate).is_file():continue
+        try:
+            check=sp.run([candidate,'-c','import PIL'],capture_output=True,timeout=8)
+            if check.returncode==0:return candidate
+        except (OSError,sp.TimeoutExpired):continue
+    raise ValueError('Optional Pillow runtime missing; install the isolated ONNX or stems runtime first (system Python is not modified)')

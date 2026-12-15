@@ -433,7 +433,7 @@ if __name__ == '__main__':
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         scan_libraries(startup=True)
         print(url, ' • Ctrl+C to stop MediaScripts', flush=True)
-        threading.Timer(.4, webbrowser.open, args=[url+('#downloader' if os.getenv('MEDIA_TOOLS_START_TOOL')=='downloader' else '')]).start()
+        threading.Timer(.4, webbrowser.open, args=[url+('#'+os.environ['MEDIA_TOOLS_START_TOOL'] if os.getenv('MEDIA_TOOLS_START_TOOL') in ('ai','downloader') else '')]).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

@@ -20,7 +20,19 @@ def process(tool, data, work):
         emit(dict(percent=percent))
 
     if tool=='ai':
-        import ai_tools
+        import ai_tools,ai_models
+        pixel_actions=('upscale_image','upscale_video','interpolate')
+        needs_pillow=data['action'] in pixel_actions or data['action']=='workflow' and any(step.get('action') in pixel_actions for step in data.get('steps',[]))
+        runtime=ai_models.worker_python() if needs_pillow else sys.executable
+        if Path(runtime).absolute()!=Path(sys.executable).absolute():
+            import subprocess
+            proc=subprocess.Popen([runtime,str(Path(__file__).with_name('ai_runtime.py')),str(work)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+            proc.stdin.write(json.dumps(data)+'\n');proc.stdin.close();result={}
+            for line in proc.stdout:
+                result=json.loads(line)
+                if 'percent' in result:emit(result)
+            if proc.wait():raise ValueError('Isolated AI worker stopped unexpectedly')
+            return result
         return ai_tools.process(data,work,progress)
     if tool=='video':
         import video_tools

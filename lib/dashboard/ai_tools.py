@@ -8,14 +8,18 @@ import uuid
 import ai_models as models
 
 
-def api(d,manager=None,pick=None):
+def base_api(d,manager=None,pick=None):
     action=d['action']
     if action=='inspect':
         path=Path(d['path']).expanduser().resolve(strict=True)
         if not path.is_file():raise ValueError('Choose a regular media file')
         if path.suffix.lower() in ('.png','.jpg','.jpeg','.webp','.tif','.tiff'):
-            from PIL import Image
-            with Image.open(path) as image:return dict(kind='image',path=str(path),width=image.width,height=image.height,mode=image.mode)
+            try:
+                from PIL import Image
+                with Image.open(path) as image:return dict(kind='image',path=str(path),width=image.width,height=image.height,mode=image.mode)
+            except ImportError:
+                code='import json,sys;from PIL import Image;im=Image.open(sys.argv[1]);print(json.dumps(dict(width=im.width,height=im.height,mode=im.mode)))'
+                info=json.loads(sp.check_output([models.worker_python(),'-c',code,str(path)],text=True,timeout=15));return dict(kind='image',path=str(path),**info)
         import video_common
         try:return dict(kind='media',**video_common.probe(path))
         except ValueError:
@@ -39,7 +43,7 @@ def api(d,manager=None,pick=None):
     raise ValueError('Unknown AI action')
 
 
-def process(d,work,report):
+def model_process(d,work,report):
     if d['action']=='model_install':return models.install(d['key'],d.get('confirm'),report)
     raise ValueError('Unknown AI worker action')
 
@@ -57,8 +61,9 @@ def published(data,result):
     key=data.get('task')
     if key:
         from video_tools import file_stamp
-        source=file_stamp(data['path']) if data.get('path') else None
-        models.save(result_path(key),dict(result,source=data.get('path'),sourceStamp=source,task=key))
+        original=data.get('path') or (load_result(data['id']).get('source') if data.get('action')=='mix' and data.get('id') else None)
+        source=file_stamp(original) if original else None
+        models.save(result_path(key),dict(result,source=original,sourceStamp=source,task=key))
         if result.get('checkpoint'):shutil.rmtree(models.home()/'checkpoints'/key,ignore_errors=True)
         for child in result.get('checkpointChildren',[]):
             if child.startswith(key+'-') and len(child)==len(key)+3:shutil.rmtree(models.home()/'checkpoints'/child,ignore_errors=True)
@@ -69,7 +74,7 @@ def queue(d,manager,pick):
     action=d['action'];values=dict(d);values['task']=uuid.uuid4().hex
     for key in ('path',):
         if key in values:values[key]=str(Path(values[key]).expanduser().resolve(strict=True))
-    if action in ('runtime_install','transcribe','caption_preview'):folder=models.home()
+    if action in ('runtime_install','transcribe','caption_preview','audio_compare','media_preview'):folder=models.home()
     else:
         folders=load_folders();folder=d.get('folder') or folders['ai'] or folders['default']
         if not folder:folder=pick('--getexistingdirectory',Path.home())
@@ -80,14 +85,13 @@ def queue(d,manager,pick):
     return manager.submit('ai',values,folder)
 
 
-_base_api=api
 
 def api(d,manager=None,pick=None):
     action=d['action']
     if action=='caption_export':
         import ai_captions
         doc=ai_captions.load(d['id']);ai_captions.render(doc,d.get('format','srt'),d.get('options',{}));doc['captionExport']={k:d[k] for k in ('format','video','options') if k in d};models.save(ai_captions.project(doc['id']),doc)
-    if action in ('runtime_install','transcribe','caption_preview','caption_export','enhance','separate','mix','upscale_image','upscale_video','interpolate','background','restore_face','workflow'):
+    if action in ('runtime_install','transcribe','caption_preview','audio_compare','media_preview','caption_export','enhance','separate','mix','upscale_image','upscale_video','interpolate','background','restore_face','workflow'):
         return queue(d,manager,pick)
     if action=='estimate':
         import ai_pixels
@@ -124,12 +128,11 @@ def api(d,manager=None,pick=None):
             for path in (models.home()/'checkpoints').glob(d['id']+'*'):
                 if path.name==d['id'] or path.name.startswith(d['id']+'-'):shutil.rmtree(path,ignore_errors=True)
         return {}
-    return _base_api(d,manager,pick)
+    return base_api(d,manager,pick)
 
 
-_base_process=process
 
-def process(d,work,report):
+def execute(d,work,report):
     action=d['action']
     if action=='runtime_install':
         script=Path(__file__).resolve().parents[2]/'bin/media-tools-setup-ai'
@@ -139,7 +142,7 @@ def process(d,work,report):
             log.seek(0,2);log.seek(max(0,log.tell()-4000));message=log.read().decode(errors='replace')
         if result.returncode:raise ValueError(message)
         return dict(output='',message=message)
-    if action=='model_install':return _base_process(d,work,report)
+    if action=='model_install':return model_process(d,work,report)
     prefs=models.settings()
     for key in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS'):os.environ[key]=str(prefs['threads'])
     os.environ['MEDIA_AI_THREADS']=str(prefs['threads'])
@@ -152,6 +155,22 @@ def process(d,work,report):
     import ai_captions,ai_audio,ai_pixels
     if action=='transcribe':return ai_captions.transcribe(d,work,report)
     if action=='caption_export':return ai_captions.export(d,work)
+    if action=='media_preview':
+        import hashlib,video_common
+        record=load_result(d['id']);name=d['file']
+        if name not in record.get('files',[]) or Path(name).name!=name:raise ValueError('Choose a registered completed media file')
+        filename=d['id']+'-video-'+hashlib.sha256(name.encode()).hexdigest()[:8]+'.mp4';path=models.home()/'previews'/filename;path.parent.mkdir(exist_ok=True)
+        if not path.exists():video_common.run(video_common.ffmpeg(['-i',Path(record['output'])/name,'-map','0:V:0','-map','0:a:0?','-vf','scale=min(1280\\,iw):-2','-c:v','libx264','-preset','veryfast','-crf','25','-c:a','aac','-b:a','128k',path]))
+        record.setdefault('browserPreviews',{})[name]=filename;models.save(result_path(d['id']),record)
+        return dict(output='',message='Browser proxy ready; refresh results. Full output remains unchanged.')
+    if action=='audio_compare':
+        import video_common
+        record=load_result(d['id']);source=record.get('sourceStamp')
+        if not source:raise ValueError('No original source registered for comparison')
+        video_common.unchanged(source);path=models.home()/'previews'/(d['id']+'-original.m4a');path.parent.mkdir(exist_ok=True)
+        if not path.exists():video_common.run(video_common.ffmpeg(['-i',source['path'],'-map','0:a:0','-c:a','aac','-b:a','128k',path]))
+        record['originalPreview']=True;models.save(result_path(d['id']),record)
+        return dict(output='',message='Original audio comparison preview ready; refresh results.')
     if action=='caption_preview':
         import studio
         doc=ai_captions.load(d['id']);source=doc['source']['path'];preview=models.home()/'previews'/(doc['id']+'.m4a');preview.parent.mkdir(exist_ok=True)
@@ -201,24 +220,23 @@ def serve(request,endpoint):
         if name not in record.get('files',[]) or Path(name).name!=name:return request.send_error(404)
         path=Path(record['output'])/name
         return video_common.serve_file(request,path,mimetypes.guess_type(name)[0] or 'application/octet-stream')
-    match=re.fullmatch(r'preview/([a-f0-9]{32})\.(m4a|json)',endpoint)
+    match=re.fullmatch(r'preview/([a-f0-9]{32})(-original|-video-[a-f0-9]{8})?\.(m4a|mp4|json)',endpoint)
     if match:
-        path=models.home()/'previews'/(match[1]+'.'+match[2])
-        if path.is_file():return video_common.serve_file(request,path,'audio/mp4' if match[2]=='m4a' else 'application/json')
+        path=models.home()/'previews'/(match[1]+(match[2] or '')+'.'+match[3])
+        if path.is_file():return video_common.serve_file(request,path,'audio/mp4' if match[3]=='m4a' else 'video/mp4' if match[3]=='mp4' else 'application/json')
     return request.send_error(404)
 
 
-_execute=process
 _active_lock=None
 
 def process(d,work,report):
     global _active_lock
-    if d['action'] in ('model_install','runtime_install') or _active_lock is not None:return _execute(d,work,report)
+    if d['action'] in ('model_install','runtime_install') or _active_lock is not None:return execute(d,work,report)
     import fcntl
     with (models.home()/'active-inference.lock').open('a') as guard:
         fcntl.flock(guard,fcntl.LOCK_EX)
         _active_lock=guard
-        try:return _execute(d,work,report)
+        try:return execute(d,work,report)
         finally:_active_lock=None
 
 

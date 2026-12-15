@@ -31,10 +31,12 @@ def separate(d,work,report):
     model=models.require('demucs-mdx');runtime=python();folder=work/'Separated stems';folder.mkdir()
     # Runtime verifies the pinned model again. It never calls a remote repo.
     command=[runtime,str(Path(__file__)),'--separate',str(model),str(Path(d['path']).expanduser().resolve(strict=True)),str(folder),str(models.settings()['threads'])]
-    with sp.Popen(command,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.PIPE,text=True) as proc:
+    import tempfile
+    with tempfile.TemporaryFile() as log,sp.Popen(command,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=log,text=True) as proc:
         for line in proc.stdout:
             if line.startswith('AI_PROGRESS '):report(float(line.split()[1]))
-        if proc.wait():raise ValueError(proc.stderr.read()[-2500:] or 'Stem separation failed')
+        if proc.wait():
+            log.seek(0,2);log.seek(max(0,log.tell()-2500));raise ValueError(log.read().decode(errors='replace') or 'Stem separation failed')
     return dict(output=str(folder),files=[p.name for p in folder.glob('*.wav')],message='Local Demucs stems. Instrumental is the sum of non-vocal stems; vocals are not guaranteed isolated dialogue.')
 
 
@@ -53,6 +55,7 @@ def mix(d,work,report):
     filters.append(''.join(f'[s{i}]' for i in selected)+f'amix=inputs={len(selected)}:normalize=0,alimiter=limit=0.98:level=0[out]')
     output=folder/'mixed.wav';media.run(media.ffmpeg([*inputs,'-filter_complex',';'.join(filters),'-map','[out]','-c:a','pcm_s24le',output]));report(100)
     if d.get('video'):
+        if result.get('sourceStamp'):media.unchanged(result['sourceStamp'])
         # Original source recorded with the separation result; no arbitrary extra input.
         source=result['source'];target=folder/'soundtrack.mkv'
         media.run(media.ffmpeg(['-i',source,'-i',output,'-map','0:V:0','-map','1:a:0','-map','0:s?','-c','copy','-shortest',target]));media.decode(target)

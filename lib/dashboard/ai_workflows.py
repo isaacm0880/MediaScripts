@@ -18,12 +18,24 @@ def run(d,work,report):
     source=Path(d['path']).expanduser().resolve(strict=True);original=source;project=None;bundle=work/'AI workflow';bundle.mkdir();outputs=[];checkpoints=[]
     from video_tools import file_stamp
     cache=models.home()/'checkpoints'/d['task'];cache.mkdir(parents=True,exist_ok=True)
-    recipe=dict(version=1,source=file_stamp(source),steps=steps,preview=bool(d.get('preview')),previewSeconds=d.get('previewSeconds',2))
+    recipe=dict(version=2,resources={k:models.settings()[k] for k in ('backend','threads','tile','segmentSeconds','gpu')},source=file_stamp(source),steps=steps,preview=bool(d.get('preview')),previewSeconds=d.get('previewSeconds',2))
+    fingerprints={}
+    defaults={'separate':'demucs-mdx','enhance':'rnnoise-speech','interpolate':'rife-v4.6','restore_face':'gfpgan-face'}
+    for step in steps:
+        key=step.get('model') or defaults.get(step['action'])
+        if key in models.CATALOG:fingerprints[key]=[f.get('sha256',f.get('gitsha1')) for f in models.CATALOG[key]['files']]
+        elif step['action']=='background':
+            import system_info
+            legacy=system_info.model()
+            if legacy:
+                stat=legacy.stat();fingerprints['legacy-u2net']=[stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns]
+    recipe['models']=fingerprints
     recipefile=cache/'workflow.json'
     if recipefile.exists() and json.loads(recipefile.read_text())!=recipe:raise ValueError('Workflow source/settings changed; start a new reviewed workflow')
     models.save(recipefile,recipe)
     for index,originalstep in enumerate(steps):
         step=copy.deepcopy(originalstep);choice=step.pop('sourceStem',None);stage=cache/f'stage-{index:02d}';receipt=cache/f'result-{index:02d}.json';step.update(path=str(source),task=d['task']+f'-{index:02d}')
+        if step.get('sceneProject'):step['sceneSourceStamp']=recipe['source']['stamp']
         if d.get('preview') and step['action'] in ('upscale_video','interpolate'):step.update(preview=True,previewSeconds=d.get('previewSeconds',2))
         if step['action']=='caption_export':
             if not project:raise ValueError('A caption export step must follow transcription')

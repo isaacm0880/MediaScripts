@@ -75,11 +75,19 @@ def index(meta,checkpoint):
 def video(d,work,report):
     source=Path(d['path']).expanduser().resolve(strict=True);meta=media.probe(source);prefs=models.settings();key=d['task'];checkpoint=models.home()/'checkpoints'/key;checkpoint.mkdir(mode=0o700,parents=True,exist_ok=True)
     identity=checkpoint/'source.json'
-    fingerprint=dict(version=2,source=meta['stamp'],options={k:v for k,v in d.items() if k not in ('task','folder')},backend=prefs['backend'])
+    modelkey=d.get('model') if d['action']=='upscale_video' else 'rife-v4.6'
+    fingerprint=dict(version=3,source=meta['stamp'],options={k:v for k,v in d.items() if k not in ('task','folder')},resources={k:prefs[k] for k in ('backend','threads','tile','segmentSeconds','gpu')},modelFiles=[f.get('sha256',f.get('gitsha1')) for f in models.CATALOG[modelkey]['files']])
     if identity.exists() and json.loads(identity.read_text())!=fingerprint:raise ValueError('Source/settings or pipeline version changed since checkpoint; start a new reviewed job')
     models.save(identity,fingerprint)
     video=meta['video']
+    if video.get('color_primaries') not in (None,'unknown','reserved','bt709','bt470m','bt470bg','smpte170m','smpte240m'):raise ValueError('Wide-gamut/unsupported colour requires an explicitly reviewed SDR normalisation before this AI pipeline')
     if video.get('color_transfer') in ('smpte2084','arib-std-b67') or any(s.get('rotation',0)%360 for s in video.get('side_data_list',[])):raise ValueError('HDR/rotated sources require an explicitly reviewed normalisation before this 8-bit AI pipeline')
+    model=models.require(modelkey)
+    if d['action']=='interpolate':models.executable('interpolate')
+    elif models.CATALOG[modelkey]['runtime']=='ai-stems':
+        import ai_audio
+        ai_audio.python()
+    else:models.executable('upscale')
     info=index(meta,checkpoint);count=info['frameCount'];duration=info['timelineDuration'];fps=count/duration
     speed=float(d.get('speed',1));factor=float(d.get('factor',2));targetfps=float(d.get('fps') or fps*factor)/speed if d['action']=='interpolate' else fps
     if not .25<=speed<=4 or not 1<=factor<=4 or not 1<=targetfps<=240:raise ValueError('Unsupported speed or target frame rate')
@@ -87,14 +95,13 @@ def video(d,work,report):
     nominal=1/fps
     variable=c.execute('SELECT count(*) FROM (SELECT t-lag(t) OVER(ORDER BY n) AS dt FROM frames) WHERE dt IS NOT NULL AND abs(dt-?)>?',(nominal,max(.0001,nominal*.02))).fetchone()[0]>0
     if d['action']=='interpolate' and variable:raise ValueError('Frame interpolation currently requires CFR input; use the existing CFR Workbench first')
-    if d['action']=='upscale_video':model=models.require(d['model']);step=max(1,round(fps*prefs['segmentSeconds']))
-    else:model=models.require('rife-v4.6');step=max(1,round(fps*prefs['segmentSeconds']))
+    step=max(1,round(fps*prefs['segmentSeconds']))
     if d.get('preview'):count=min(count,max(1,round(fps*float(d.get('previewSeconds',2)))));duration=min(duration,count/fps)
     cuts=set()
     if d.get('sceneProject'):
         import scenepack
         doc=scenepack.load(d['sceneProject'])
-        if doc['meta']['stamp']!=meta['stamp']:raise ValueError('Scene project refers to a different source version')
+        if doc['meta']['stamp']!=meta['stamp'] and (doc['meta']['stamp']!=d.get('sceneSourceStamp') or doc['meta'].get('frameCount')!=info['frameCount']):raise ValueError('Scene project refers to a different source version/frame layout')
         cuts={cut['frame'] for cut in doc['state']['cuts'] if cut['status']=='accepted'}
     started=time.monotonic();segments=[];globalframes=0
     for first in range(0,count,step):
@@ -164,11 +171,14 @@ def video(d,work,report):
         plan=video_tools.review(dict(path=str(output),operation='speed',options={'speed':speed,'pitch':pitch}))
         speedwork=work/'speed';speedwork.mkdir();changed=video_tools.process(dict(id=plan['id']),speedwork,report)
         processed=next(p for p in Path(changed['output']).iterdir() if p.suffix=='.mkv');output.unlink();shutil.move(processed,output)
+    files=[output.name]
+    if d.get('preview'):
+        proxy=folder/'preview.mp4';media.run(media.ffmpeg(['-i',output,'-map','0:V:0','-map','0:a:0?','-vf','scale=min(1280\\,iw):-2','-c:v','libx264','-preset','veryfast','-crf','24','-c:a','aac','-b:a','128k',proxy]));files.append(proxy.name)
     import hashlib
-    benchmark=dict(operation=d['action'],model=d.get('model'),sourceWidth=video['width'],sourceHeight=video['height'],backend=prefs['backend'],framesPerSecond=globalframes/max(.001,time.monotonic()-started),created=time.time())
+    benchmark=dict(operation=d['action'],model=d.get('model'),sourceWidth=video['width'],sourceHeight=video['height'],backend=prefs['backend'],threads=prefs['threads'],tile=prefs['tile'],outputWidth=int(d.get('width') or video['width']*(float(d.get('scale',2)) if d['action']=='upscale_video' else 1)),outputHeight=int(d.get('height') or video['height']*(float(d.get('scale',2)) if d['action']=='upscale_video' else 1)),framesPerSecond=globalframes/max(.001,time.monotonic()-started),created=time.time())
     models.save(models.home()/'benchmarks'/(hashlib.sha256(json.dumps(benchmark,sort_keys=True).encode()).hexdigest()+'.json'),benchmark)
     report(100)
-    return dict(output=str(folder),files=[output.name],message='Local AI video complete. Verified inference frames: '+str(globalframes)+('. Playback speed uses the existing Workbench: primary A/V re-encoded, extra audio/subtitles omitted; original unchanged.' if speed!=1 else '. SDR colour metadata and original audio/subtitle streams copied; inspect subjective quality/sync.'),checkpoint=key)
+    return dict(output=str(folder),files=files,message='Local AI video complete. Verified inference frames: '+str(globalframes)+('. Playback speed uses the existing Workbench: primary A/V re-encoded, extra audio/subtitles omitted; original unchanged.' if speed!=1 else '. SDR colour metadata and original audio/subtitle streams copied; inspect subjective quality/sync.'),checkpoint=key)
 
 
 def estimate(d):
@@ -180,7 +190,7 @@ def estimate(d):
     matches=[]
     for path in (models.home()/'benchmarks').glob('*.json'):
         record=json.loads(path.read_text())
-        if record.get('operation')==d['operation'] and record.get('model')==d.get('model') and record.get('sourceWidth')==meta['video']['width'] and record.get('sourceHeight')==meta['video']['height'] and record.get('backend')==prefs['backend']:matches.append(record)
+        if record.get('operation')==d['operation'] and record.get('model')==d.get('model') and record.get('sourceWidth')==meta['video']['width'] and record.get('sourceHeight')==meta['video']['height'] and record.get('backend')==prefs['backend'] and record.get('threads')==prefs['threads'] and record.get('tile')==prefs['tile'] and record.get('outputWidth')==width and record.get('outputHeight')==height:matches.append(record)
     match=sorted(matches,key=lambda r:r['created'],reverse=True)[0] if matches else None
     return dict(frames=frames,width=width,height=height,estimatedActiveFrameStorageBytes=temporary,estimatedSeconds=frames/match['framesPerSecond'] if match else None,explanation='Rough extrapolation from a matching local preview/job; storage estimate excludes compressed output and runtime/model caches.' if match else 'Processing time is unknown until a matching short inference preview is measured. Storage is a conservative active-frame estimate, excluding final output.')
 

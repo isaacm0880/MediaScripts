@@ -127,12 +127,12 @@ function sendTo(id,path){
   location.hash=id;route();
   const frame=$('frame-'+id);
   const load=()=>{
-   if(id==='music'){frame.contentWindow.acceptFile(path);return}
+   if(id==='music'||id==='ai'){frame.contentWindow.acceptFile(path);return}
    const doc=frame.contentDocument,input=doc.getElementById('path');
    input.value=path;input.dispatchEvent(new Event('input'));
    doc.getElementById(id==='crop'?'analyse':'load').click()
   };
-  if((id==='music'&&frame.contentWindow.acceptFile)||frame.contentDocument?.getElementById('path'))load();else frame.addEventListener('load',load,{once:true})
+  if((id==='ai'?!!frame.contentWindow.acceptFile:(id==='music'&&frame.contentWindow.acceptFile)||frame.contentDocument?.getElementById('path')))load();else frame.addEventListener('load',load,{once:true})
  }else{
   resetPreview();Object.assign(state(id),{path,message:'Ready to export.'});location.hash=id;route()
  }
@@ -282,7 +282,7 @@ function route(){
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
- for(const child of $('video').children){child.hidden=true;if((child.id==='frame-scenepack'&&id!=='scenepack')||(child.id==='frame-studio'&&id!=='studio')||(child.id==='frame-music'&&id!=='music'))child.contentWindow.pauseStudio?.()}
+ for(const child of $('video').children){child.hidden=true;if((child.id==='frame-scenepack'&&id!=='scenepack')||(child.id==='frame-studio'&&id!=='studio')||(child.id==='frame-music'&&id!=='music')||(child.id==='frame-ai'&&id!=='ai'))child.contentWindow.pauseStudio?.()}
  $('queue').hidden=id!=='queue';
  if(id==='queue')queueAction();
  else if(id==='music'||id==='studio'||groups[0][2].includes(id)){

@@ -1,46 +1,47 @@
-# Development status — Phase 7 verification in progress
+# Development status — Phase 7 implemented; final acceptance
 
-Branch pre. Starting e7b397e; pushed 0743cad (central optional models), 3ce4d4e
-(editable captions and media adapters). Preserve all current uncommitted changes.
-Docker/multi-user hosting remain deferred; do not merge main or process real media.
-No system Python changes, implicit model downloads or GPU stress tests.
+Branch pre. Phase 7 is the final active roadmap phase. Docker/multi-user hosting
+remain deferred. No merge main, real-media collection processing, system Python
+changes or GPU stress tests. All new weights/runtimes used for tests are isolated.
 
-Current implementation: shared model catalogue/lifecycle, existing-model adoption,
-Whisper.cpp and offline Sherpa/CTranslate2 caption adapters, transcript editor/
-waveform/history and SRT/VTT/TXT/JSON/ASS/LRC; Demucs/RNNoise; tiled RealSR/official
-Real-ESRGAN, segmented upscaling and cut-aware RIFE; existing U2Net/BiRefNet and
-manual aligned GFPGAN adapter; reusable checkpointed multi-step workflows,
-Downloader/Studio/tool handoffs, resource limits, estimates/recovery controls.
+Pushed milestones:
+- 0743cad — central optional model catalogue, verified asset lifecycle and reuse.
+- 3ce4d4e — editable captions, subtitle formats and resource-conscious AI adapters.
+- 84ac137 — verified CPU inference and recoverable multi-step workflows.
+- Final acceptance commit contains the UI/dependency refinements, docs and checks.
 
-User explicitly authorised <=200,000,000 bytes of disposable test weights.
-Downloaded 199,913,633 bytes, conservatively INCLUDING a runtime ZIP containing no
-weights. Ledger: /tmp/phase7-test-weight-ledger.json. NO FURTHER WEIGHT DOWNLOADS
-without permission. Official sources: Meta Demucs, nihui RIFE, upstream RNNoise,
-xinntao official Real-ESRGAN checkpoint/release. All isolated under /tmp/phase7-inference.
-Cached Whisper tiny ONNX and SYSTRAN large-v3 hashes verified/adopted read-only;
-no cached weights copied/modified. Runtime envs/binaries: /tmp/phase7-runtimes.
-Permitted speech fixture: official whisper.cpp JFK sample /tmp/phase7-jfk.wav.
+ONE full regression: 134 tests run, 131 passed, 3 existing optional skips (VA-API
+and two character-model cases). Included five REAL CPU inference tests. 27 shell
+checks passed. All 12 installed browser scripts passed: offline and real AI plus
+the ten prior workspace scripts, with desktop/narrow layouts. New recovery/model
+fingerprints and optional Pillow worker fallback passed focused checks after the
+full run; no unnecessary full-suite repetition. Installed real AI browser passed;
+an installed lean-host (Pillow absent) also completed real ESRGAN via isolation.
 
-Real CPU inference: five opt-in tests passed (66.110s): cached Whisper language/
-word timing, Demucs/RNNoise, official ESRGAN alpha/RIFE, full upscale → RIFE →
-Resolve PCM and vocals → Whisper → SRT workflows. Existing U2Net CPU inference
-also passed manually on a synthetic image. No GPU inference run or claim.
-Sherpa tiny old snapshot exposes segment timings only, clearly labelled; cached
-CTranslate2 large-v3 supplies actual word timestamps. Bypassed incompatible PyAV
-19 file decode by passing the already decoded 16 kHz NumPy waveform.
+Real inference: cached Whisper auto-language/word timestamps; Demucs and RNNoise;
+official Real-ESRGAN alpha/RIFE; full upscale → interpolate → Resolve PCM and
+vocals → Whisper → SRT. Existing U2Net also passed separately. Mocked neural tests
+are limited to pipeline timing/recovery plumbing; actual FFmpeg verifies frame
+counts, AAC copy, VFR timestamps, subtitle writes and recovered stages.
 
-Offline tests: 11 passed before latest VFR test, which now also passes. These cover
-model integrity/space/interruption/reuse; Unicode/timing/undo/real subtitle writes;
-real FFmpeg frame counts/AAC copying with MOCKED neural stages and reusable-step
-recovery. VFR frame timestamps exposed a B-frame/duration issue; disabled B-frames
-for VFR and fixed packet durations; CFR outputs retain native cadence. Checkpoint
-fingerprints include source/settings/pipeline version. Source AI browser passed
-transcript/model/settings/waveform/export/narrow before latest control additions.
+User test-weight cap: 200,000,000 bytes. Downloaded 199,913,633 bytes, conservatively
+including an official executable ZIP. Ledger /tmp/phase7-test-weight-ledger.json.
+NO MORE WEIGHT DOWNLOADS without permission. Official assets under
+/tmp/phase7-inference; runtimes /tmp/phase7-runtimes; permitted speech
+/tmp/phase7-jfk.wav. Existing Whisper cache hashes verified/reused read-only.
+No weights/environments/test media committed or installed into the normal model root.
 
-Still required: final targeted browser/compatibility tests and remaining UI audit;
-README/installer/docs/requirements audit; commit/push milestone; install and verify
-all affected browsers; ONE full regression at phase completion (not run yet).
-BiRefNet/GFPGAN, DF2K/NCNN photo/community anime weights remain untested; do not
-claim these inference tests passed. GPU/ROCm/large-film/NAS/quality acceptance manual.
-Licence audit corrected original RealSR to Apache-2.0 (NCNN implementation MIT);
-Real-ESRGAN/BasicSR BSD-3-Clause; GFPGAN has additional upstream third-party terms.
+README/installer/docs updated; guide docs/local-ai.md and complete requirements/
+licence/real-vs-mock/manual matrix docs/phase-7-final-audit.md. Compilation/Pyflakes/
+JavaScript/shell/whitespace checks pass. Installed at ~/Custom/Scripts/media-tools.
+Final byte comparison: 100 managed bin/lib/docs/README/status files plus the AI KDE
+launcher match this checkout (generated bytecode excluded).
+
+Remaining manual acceptance: actual BiRefNet/GFPGAN/DF2K/community model inference;
+AMD Vulkan/ROCm inference, large 4K/NAS/power loss; subjective speech/colour/face
+quality and multilingual/Resolve/KDE/Wayland behaviour. ROCm package/tool presence
+was checked read-only; no GPU inference or reset-avoidance guarantee is claimed.
+Pinned Sherpa tiny snapshot is segment-only; CTranslate2 supplies verified words.
+HDR/wide gamut/rotated video and high-bit-depth photos need explicit normalisation;
+interpolation requires CFR. Manual aligned face restoration is not auto detection.
+Stop after Phase 7; no Docker or further roadmap phase started.
