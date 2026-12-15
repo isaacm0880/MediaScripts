@@ -59,7 +59,8 @@
       "serve": true,
       "handoff": "accept",
       "pause": true,
-      "transport": null
+      "transport": null,
+      "folder_order": 4
     },
     {
       "id": "downloader",
@@ -105,7 +106,8 @@
       "backend": "downloader",
       "page": "downloader.html",
       "serve": true,
-      "transport": null
+      "transport": null,
+      "folder_order": 5
     },
     {
       "id": "scenepack",
@@ -146,7 +148,8 @@
       "assets": {
         "characters.js": "scene_characters.js"
       },
-      "transport": null
+      "transport": null,
+      "folder_order": 6
     },
     {
       "id": "video",
@@ -183,7 +186,8 @@
       "page": "video_tools.html",
       "serve": true,
       "handoff": "load",
-      "transport": null
+      "transport": null,
+      "folder_order": 7
     },
     {
       "id": "crop",
@@ -217,7 +221,8 @@
         }
       ],
       "handoff": "analyse",
-      "transport": "video"
+      "transport": "video",
+      "folder_order": 8
     },
     {
       "id": "convert",
@@ -251,7 +256,8 @@
         }
       ],
       "handoff": "load",
-      "transport": "video"
+      "transport": "video",
+      "folder_order": 9
     },
     {
       "id": "image",
@@ -299,7 +305,8 @@
           "optional": true
         }
       ],
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 10
     },
     {
       "id": "background",
@@ -332,7 +339,8 @@
           "optional": false
         }
       ],
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 11
     },
     {
       "id": "trim",
@@ -360,7 +368,8 @@
           "optional": true
         }
       ],
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 12
     },
     {
       "id": "cover",
@@ -394,7 +403,8 @@
         }
       ],
       "redirect": true,
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 13
     },
     {
       "id": "music",
@@ -483,7 +493,8 @@
       "serve": true,
       "handoff": "load",
       "pause": true,
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 14
     },
     {
       "id": "audio",
@@ -516,7 +527,8 @@
           "optional": true
         }
       ],
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 15
     },
     {
       "id": "presence",
@@ -568,7 +580,8 @@
         }
       ],
       "alias": "convert",
-      "transport": "video"
+      "transport": "video",
+      "folder_order": 2
     },
     {
       "id": "png",
@@ -618,7 +631,8 @@
       ],
       "alias": "image",
       "redirect": true,
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 1
     },
     {
       "id": "square",
@@ -653,7 +667,8 @@
       ],
       "alias": "cover",
       "redirect": true,
-      "transport": "media"
+      "transport": "media",
+      "folder_order": 3
     },
     {
       "id": "keyboard",
@@ -731,7 +746,8 @@
       "exporter": false,
       "export_folder": true,
       "dependencies": [],
-      "transport": null
+      "transport": null,
+      "folder_order": 0
     }
   ]
 }

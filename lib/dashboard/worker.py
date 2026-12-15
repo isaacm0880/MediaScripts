@@ -9,6 +9,7 @@ import studio
 import music
 import images
 from server import apps, MEDIA, export
+from tool_registry import REGISTRY
 
 
 def emit(value):
@@ -73,6 +74,9 @@ def process(tool, data, work):
         if files:
             return dict(output=str(files[0]))
         return dict(output="", message=result["message"])
+    definition = REGISTRY.get(tool)
+    if definition['adapter']=='workspace' and definition['queue']:
+        return REGISTRY.backend(tool).process(data, work, progress)
     app = apps[tool]
     if tool == "crop":
         return app.process(data, "queue", work, progress)

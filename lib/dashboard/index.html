@@ -103,27 +103,10 @@ input[role=switch]:disabled{opacity:.45;cursor:default}input[role=switch]:focus-
 </section></main>
 <script>
 const $=id=>document.getElementById(id);
-const tools={
- video:['Video Workbench','Compress, join, remux, manage streams and prepare editing media.','M3 4h18v16H3zM8 8l8 4-8 4z'],
- ai:['Local AI Toolkit','Optional local models, captions and media restoration.','M9 3h6v4h4v10h-4v4H9v-4H5V7h4z'],
- downloader:['Media Downloader','Review links, choose streams and manage resumable downloads.','M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'],
- scenepack:['Scenepack Studio','Review scenes, arrange characters and export confirmed clips.','M3 4h18v16H3zM8 4v16M16 4v16'],
- music:['Music Manager','Browse libraries, review tags and organise music.','M4 4h16v16H4zM8 14V8l8-1v7'],
- studio:['Audio Studio','Edit waveforms, audition effects and review silence.','M2 10v4M6 6v12M10 2v20M14 7v10M18 4v16M22 10v4'],
- image:['Image converter','Resize and compress a still image to a format or file size.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5'],
- background:['Remove background','Export a transparent PNG with a local U²-Net model. Requires the optional AI runtime.','M12 3a9 9 0 1 0 0 18V3M16 4l4 4M16 10l5 5M16 16l2 2'],
- audio:['Audio extractor','Listen to individual tracks, convert audio or copy a stream.','M3 12h3l3-8 5 16 3-8h4'],
- crop:['Framecut','Detect black bars and crop to a preset or custom frame.','M6 2v16h16M2 6h16v16'],
- convert:['FrameConvert','Convert video formats or choose the DaVinci Resolve preset.','M3 7h17l-4-4M21 17H4l4 4'],
- resolve:['Resolve Converter','Prepare footage for editing or fix missing audio.','M3 4h18v16H3zM9 8l7 4-7 4z'],
- png:['Image to PNG','Convert images and GIMP projects to PNG.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1'],
- trim:['Trim image','Remove uniform edges and save the first frame as PNG.','M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z'],
- cover:['Cover tools','Extract embedded artwork as PNG or square-crop to JPEG, with a preview.','M3 3h18v18H3zM18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M12 12h.1'],
- square:['Square cover','Centre-crop embedded artwork to a square JPEG.','M3 3h18v18H3zM10 15V8l6-1v7M10 15a2 2 0 1 1-2-2h2'],
- presence:['Resolve desktop controls','Discord Presence and the KDE keyboard shortcut fix.','M2 12h5l3-8 4 16 3-8h5'],
- keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
-};
-const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert']],['Images & artwork','#8ed7ff',['image','background','trim','cover']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence']]];
+const registry=/*MODULE_REGISTRY*/null;
+const modules=Object.fromEntries(registry.modules.map(m=>[m.id,m]));
+const tools=Object.fromEntries(registry.modules.map(m=>[m.id,[m.name,m.description,m.icon]]));
+const groups=registry.categories.map(c=>[c.name,c.color,registry.modules.filter(m=>m.navigation&&m.category===c.id).map(m=>m.id)]);
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -135,18 +118,18 @@ for(const [title,color,ids] of groups){
  }
 }
 let presets={},lastList='';
-const exporters=()=>[...groups[0][2].filter(x=>!['ai','downloader'].includes(x)),...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+const exporters=()=>registry.modules.filter(m=>m.exporter).map(m=>m.id);
 function sendTo(id,path){
- if(id==='music'||id==='studio'||groups[0][2].includes(id)){
+ if(modules[id]?.view==='iframe'){
   location.hash=id;route();
   const frame=$('frame-'+id);
   const load=()=>{
-   if(id==='music'||id==='ai'){frame.contentWindow.acceptFile(path);return}
+   if(modules[id].handoff==='accept'){frame.contentWindow.acceptFile(path);return}
    const doc=frame.contentDocument,input=doc.getElementById('path');
    input.value=path;input.dispatchEvent(new Event('input'));
-   doc.getElementById(id==='crop'?'analyse':'load').click()
+   doc.getElementById(modules[id].handoff||'load').click()
   };
-  if((id==='ai'?!!frame.contentWindow.acceptFile:(id==='music'&&frame.contentWindow.acceptFile)||frame.contentDocument?.getElementById('path')))load();else frame.addEventListener('load',load,{once:true})
+  if((modules[id].handoff==='accept'?!!frame.contentWindow.acceptFile:frame.contentDocument?.getElementById('path')))load();else frame.addEventListener('load',load,{once:true})
  }else{
   resetPreview();Object.assign(state(id),{path,message:'Ready to export.'});location.hash=id;route()
  }
@@ -213,8 +196,7 @@ $('inspect').onclick=async()=>{
   }
  }catch(e){$('report').textContent=e.message}
 };
-tools.queue=['Processing queue'];
-$('nav').add(new Option('Queue & history','queue'));
+for(const module of registry.modules)if(module.selector)$('nav').add(new Option(module.selector,module.id));
 async function queueAction(action='list',id){
  try{
   const r=await request('queue',{action,id});
@@ -248,10 +230,7 @@ async function queueAction(action='list',id){
 }
 $('clear').onclick=()=>queueAction('clear');
 setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus'))queueAction()},1200);
-tools.settings=['Export folders'];
-$('nav').add(new Option('Settings','settings'));
-tools.download_audio=['Downloader audio'];
-const folderKeys=['default','download_audio','png','resolve','square',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+const folderKeys=registry.export_folders;
 let folders={};
 for(const id of folderKeys){
  const label=document.createElement('label');
@@ -294,16 +273,22 @@ function paint(){
  $('path').value=s.path;$('choose').checked=s.choose
 }
 function route(){
- let id=location.hash.slice(1);if(id==='keyboard'){history.replaceState(null,'','#presence');id='presence'};const legacyResolve=id==='resolve';if(legacyResolve){history.replaceState(null,'','#convert');id='convert'};if(id==='square'){ $('coverCrop').checked=true;history.replaceState(null,'','#cover');id='cover'};if(id==='png'){ $('imageFormat').value='png';$('pngNative').checked=true;$('width').value=$('height').value='';$('strip').checked=false;adjust();history.replaceState(null,'','#image');id='image'};if(!Object.hasOwn(tools,id))id='home';
+ let id=location.hash.slice(1);const legacyResolve=id==='resolve';
+ if(modules[id]?.alias){
+  if(id==='square')$('coverCrop').checked=true;
+  if(id==='png'){$('imageFormat').value='png';$('pngNative').checked=true;$('width').value=$('height').value='';$('strip').checked=false;adjust()}
+  id=modules[id].alias;history.replaceState(null,'','#'+id)
+ }
+ if(!Object.hasOwn(tools,id))id='home';
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
- for(const child of $('video').children){child.hidden=true;if((child.id==='frame-scenepack'&&id!=='scenepack')||(child.id==='frame-studio'&&id!=='studio')||(child.id==='frame-music'&&id!=='music')||(child.id==='frame-ai'&&id!=='ai'))child.contentWindow.pauseStudio?.()}
+ for(const child of $('video').children){child.hidden=true;if(modules[child.id.slice(6)]?.pause&&child.id!=='frame-'+id)child.contentWindow.pauseStudio?.()}
  $('queue').hidden=id!=='queue';
  if(id==='queue')queueAction();
- else if(id==='music'||id==='studio'||groups[0][2].includes(id)){
+ else if(modules[id]?.view==='iframe'){
   let frame=$('frame-'+id);
-  if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
+  if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src=modules[id].url;$('video').append(frame)}
   if(legacyResolve)frame.addEventListener('load',()=>{const select=frame.contentDocument.getElementById('preset');select.value='resolve';select.dispatchEvent(new Event('change'))},{once:true});
   if(legacyResolve){frame.src='/resolve/'}
   frame.hidden=false
@@ -431,6 +416,7 @@ function execute(second){
  })
 }
 $('run').onclick=()=>execute(false);$('secondary').onclick=()=>execute(true);
+fetch('/registry.json').then(r=>r.json()).then(r=>{for(const m of r.modules){const card=document.querySelector('a.card[href="#'+m.id+'"]');if(card){card.dataset.available=String(m.availability.available);card.title=m.availability.dependencies.map(d=>d.name+': '+d.detail+(d.optional?' (optional)':'')).join('\n')}}}).catch(()=>{});
 window.ondragover=e=>{e.preventDefault();$('zone').classList.add('over')};
 window.ondragleave=()=>$('zone').classList.remove('over');
 window.ondrop=e=>{

@@ -19,6 +19,7 @@ sys.path.insert(0, str(LIB / 'frameconvert'))
 sys.path.insert(0, str(LIB))
 sys.path.insert(0, str(HERE))
 from jobs import Jobs
+from tool_registry import REGISTRY
 import system_info
 import audio
 import studio
@@ -32,9 +33,9 @@ import ai_tools
 from media_settings import folders_file
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
-MEDIA = ('studio','image','background','audio', 'png', 'trim', 'cover', 'square')
-VIDEO = ('convert','resolve','crop')
-TOOLS = ('ai','downloader','video','scenepack','music',*VIDEO, *MEDIA, 'queue', 'keyboard', 'presence', 'settings')
+MEDIA = tuple(m['id'] for m in REGISTRY.modules if m.get('transport')=='media')
+VIDEO = tuple(m['id'] for m in REGISTRY.modules if m.get('transport')=='video')
+TOOLS = REGISTRY.ids(route=True)
 locks = {name: threading.Lock() for name in TOOLS}
 presence = None
 presence_log = None
@@ -289,33 +290,20 @@ class Dashboard(BaseHTTPRequestHandler):
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
-        if self.command == 'GET' and not endpoint and self.tool in ('png','cover','square','presence','keyboard'):
-            self.send_response(302);self.send_header('Location', '/#'+self.tool);self.end_headers();return
-        if self.tool=="ai" and self.command=="GET":
-            if endpoint:return ai_tools.serve(self,endpoint)
-            return apps['convert'].Handler.send(self,(HERE/'ai.html').read_bytes())
-        if self.tool=="downloader" and self.command=="GET":
-            if endpoint:return downloader.serve(self,endpoint)
-            return apps['convert'].Handler.send(self,(HERE/'downloader.html').read_bytes())
-        if self.tool=="video" and self.command=="GET":
-            if endpoint:return video_tools.serve(self,endpoint)
-            return apps['convert'].Handler.send(self,(HERE/'video_tools.html').read_bytes())
-        if self.tool=="scenepack" and self.command=="GET":
-            if endpoint=='characters.js':
-                self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.end_headers()
-                return self.wfile.write((HERE/'scene_characters.js').read_bytes())
-            if endpoint: return scenepack.serve(self,endpoint)
-            return apps['convert'].Handler.send(self,(HERE/'scenepack.html').read_bytes())
-        if self.tool=="music" and self.command=="GET":
-            if endpoint in ('enrich.js','manage.js'):
-                self.send_response(200)
-                self.send_header('Content-Type','text/javascript; charset=utf-8')
-                self.end_headers()
-                return self.wfile.write((HERE/('music_enrich.js' if endpoint=='enrich.js' else 'music_manage.js')).read_bytes())
-            return apps['convert'].Handler.send(self,(HERE/'music.html').read_bytes())
-        if self.tool=="studio" and self.command=="GET":
-            if endpoint: return studio.serve(self,endpoint)
-            return apps["convert"].Handler.send(self,(HERE/"studio.html").read_bytes())
+        if self.path == '/registry.json' and self.command == 'GET':
+            return apps['convert'].Handler.send(self, REGISTRY.payload(availability=True))
+        definition = REGISTRY.get(self.tool) if self.tool in TOOLS else None
+        if self.command == 'GET' and definition:
+            if not endpoint and definition['redirect']:
+                self.send_response(302);self.send_header('Location', '/#'+self.tool);self.end_headers();return
+            if definition['adapter']=='workspace':
+                assets = definition.get('assets',{})
+                if endpoint in assets:
+                    self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.end_headers()
+                    return self.wfile.write((HERE/assets[endpoint]).read_bytes())
+                if endpoint and definition['serve']:
+                    return REGISTRY.backend(self.tool).serve(self,endpoint)
+                return apps['convert'].Handler.send(self,(HERE/definition['page']).read_bytes())
         if self.tool in VIDEO and self.command == 'GET':
             if endpoint.startswith(('progress/', 'status/')):
                 return apps['convert'].Handler.send(self, status(self.tool, endpoint.split('/')[-1]))
@@ -324,7 +312,9 @@ class Dashboard(BaseHTTPRequestHandler):
             self.send = handler.send.__get__(self)
             return getattr(handler, 'do_'+self.command)(self)
         if self.path == '/' and self.command == 'GET':
-            return apps['convert'].Handler.send(self, (HERE/'index.html').read_bytes())
+            payload = json.dumps(REGISTRY.payload(), ensure_ascii=True).replace('<', '\\u003c')
+            page = (HERE/'index.html').read_text().replace('/*MODULE_REGISTRY*/null', payload)
+            return apps['convert'].Handler.send(self, page.encode())
         if self.tool not in TOOLS or self.command != 'POST':
             return self.send_error(404)
         try:
@@ -402,6 +392,11 @@ class Dashboard(BaseHTTPRequestHandler):
                             result = app.handle(data)
                             if data['action'] == 'probe':
                                 result['temporary'] = data['path'] in uploads
+                    elif definition['adapter']=='workspace':
+                        if data['action']=='enqueue' and definition['queue']:
+                            result = enqueue(self.tool, data)
+                        else:
+                            result = REGISTRY.backend(self.tool).api(data)
                     elif self.tool not in MEDIA:
                         result = desktop(self.tool, data)
                     elif data['action'] in ('pick','match'):

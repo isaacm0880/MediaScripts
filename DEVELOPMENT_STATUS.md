@@ -1,3 +1,22 @@
+# Development status — Phase 8A verification
+
+Remaining future improvements are now Phase 8, delivered as separate milestones.
+Only Phase 8A is active: central registration foundation, not a backend rewrite.
+
+- `a80e2d1`: validated shipped catalogue, stable IDs and shared cheap diagnostics.
+- Integration: registry-generated navigation, workspace page/API/queue adapter,
+  existing route/upload families, legacy aliases and persistent folder keys.
+- Developer guide: `docs/tool-modules.md`; installer backs up/copies new files.
+- Focused checks passed: validation/duplicate IDs/missing dependencies; a disposable
+  added workspace exercised page/API/settings/queue/preset/restart persistence;
+  existing legacy routes and export folder workflows passed (6 tests).
+
+Next: final resource-validation check, installed dashboard browser smoke, byte
+comparison of changed installed files, issue #4 completion update and push.
+No model downloads, real media access or desktop state changes. Phase 8B is not
+started. Enable/disable/install/remove controls, external plugins, non-AI background
+removal, broader presets and visual redesign remain out of scope.
+
 # Development status — four tool consolidations complete
 
 Branch `pre`; work limited to the four requested consolidations. Milestones:

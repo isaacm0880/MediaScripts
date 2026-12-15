@@ -10,7 +10,7 @@ ADAPTERS = {'frameconvert', 'framecut', 'workspace', 'media', 'desktop', 'intern
 VIEWS = {'iframe', 'utility', 'alias', 'internal'}
 FIELDS = {'id', 'name', 'description', 'icon', 'category', 'navigation', 'view', 'url',
           'adapter', 'route', 'queue', 'exporter', 'export_folder', 'dependencies',
-          'transport', 'selector', 'alias', 'redirect', 'backend', 'page', 'serve', 'handoff', 'pause', 'assets'}
+          'folder_order', 'transport', 'selector', 'alias', 'redirect', 'backend', 'page', 'serve', 'handoff', 'pause', 'assets'}
 BOOLS = {'navigation', 'route', 'queue', 'exporter', 'export_folder', 'redirect', 'serve', 'pause'}
 
 
@@ -69,6 +69,12 @@ class Registry:
                 if field in module and type(module[field]) is not bool:
                     _fail(id, f'{field} must be boolean')
                 module.setdefault(field,False)
+            if 'folder_order' in module and (type(module['folder_order']) is not int or module['folder_order']<0):
+                _fail(id, 'folder_order must be a nonnegative integer')
+            if module['navigation'] and not module['route']:
+                _fail(id, 'navigation requires a registered route')
+            if module['queue'] and module['adapter'] in ('desktop','internal'):
+                _fail(id, 'queue requires a processing adapter')
             if module.get('transport') not in (None,'media','video'):
                 _fail(id, 'transport must be media or video')
             if 'selector' in module and (not isinstance(module['selector'],str) or not module['selector'].strip()):
@@ -81,6 +87,8 @@ class Registry:
                 _fail(id, 'alias view requires an alias target')
             if module['view']=='iframe' and module['adapter'] not in ('workspace','frameconvert','framecut'):
                 _fail(id, 'iframe view requires a workspace or video adapter')
+            if module['adapter']=='workspace' and module['view']!='iframe':
+                _fail(id, 'workspace adapter requires iframe view')
             if module['adapter']=='workspace':
                 if not isinstance(module.get('backend'),str) or not re.fullmatch(r'[a-z][a-z0-9_]*',module['backend']):
                     _fail(id, 'workspace backend must be a local Python module name')
@@ -109,7 +117,14 @@ class Registry:
     @classmethod
     def load(cls, path=CATALOGUE):
         try:
-            return cls(json.loads(Path(path).read_text()))
+            registry = cls(json.loads(Path(path).read_text()))
+            for module in registry.modules:
+                if module['adapter']=='workspace':
+                    resources = [module['page'], module['backend']+'.py', *module.get('assets',{}).values()]
+                    for resource in resources:
+                        if not (Path(path).parent/resource).is_file():
+                            _fail(module['id'], 'missing shipped resource: '+resource)
+            return registry
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError(f'Module registry {path}: {exc}') from exc
 
@@ -125,7 +140,8 @@ class Registry:
 
     @property
     def folder_keys(self):
-        return ('default', *(m['id'] for m in self.modules if m['export_folder']))
+        ordered=sorted((m for m in self.modules if m['export_folder']),key=lambda m:m.get('folder_order',1000000))
+        return ('default', *(m['id'] for m in ordered))
 
     def backend(self, id):
         return importlib.import_module(self.get(id)['backend'])

@@ -332,6 +332,22 @@ The dashboard binds to 127.0.0.1 on a random port. It requires no Python
 packages beyond the standard library. Install FFmpeg, ImageMagick and KDialog
 for media processing and the desktop picker.
 
+### Tool registration (Phase 8A)
+
+The dashboard's tool IDs, names, categories, navigation, page routes, legacy
+aliases, export-folder keys and dependency declarations come from the validated
+shipped catalogue at `lib/dashboard/modules.json`. `GET /registry.json` exposes
+definitions and read-only prerequisite availability; card tooltips show dependency
+results. Missing dependencies leave tools visible and do not trigger downloads.
+Availability is a prerequisite check, not a claim of working inference or GPU support.
+
+New first-party workspaces can register a page and backend using the existing
+queue/settings adapters without editing unrelated tools. See the
+[developer guide](docs/tool-modules.md) for the format, contracts and tests.
+Existing specialized processing remains in place. Enable/disable and installation
+controls, external plugins, non-AI background removal and broader custom presets
+remain later Phase 8 milestones; the dashboard layout is unchanged.
+
 ### Shared settings
 
 Discord Presence reads and writes the desktop app's
