@@ -429,6 +429,11 @@ class Dashboard(BaseHTTPRequestHandler):
                         result = desktop(self.tool, data)
                     elif data['action'] in ('pick','match'):
                         result = apps[self.tool].handle(data)
+                    elif self.tool=='background' and data['action'] in ('source','sample'):
+                        path = Path(data['path']).expanduser().resolve(strict=True)
+                        if not path.is_file():
+                            raise ValueError('Select an image.')
+                        result = images.source_info(path,data,preview=data['action']=='source')
                     elif self.tool in ('image','background') and data['action']=='preview':
                         path = Path(data['path']).expanduser().resolve(strict=True)
                         if not path.is_file():

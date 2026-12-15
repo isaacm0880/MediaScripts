@@ -1,6 +1,8 @@
 """Render first-frame still images. Previews use the same export path."""
 
 import base64
+import math
+import re
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -15,8 +17,75 @@ def run(*args):
     return proc.stdout
 
 
+def source_info(path, data, *, preview=False):
+    """Sample oriented sRGB source pixels, never a resampled browser thumbnail."""
+    raw = run('magick', str(path)+'[0]', '-auto-orient', '-format', '%w %h', 'info:')
+    width, height = map(int, raw.split())
+    try:
+        x, y = (float(data.get(k,0)) for k in ('x','y'))
+    except (TypeError,ValueError):
+        raise ValueError('Choose a point inside the image.') from None
+    if not all(math.isfinite(v) and 0 <= v <= 1 for v in (x,y)):
+        raise ValueError('Choose a point inside the image.')
+    px, py = min(width-1,int(x*width)), min(height-1,int(y*height))
+    rgba = run('magick', str(path)+'[0]', '-auto-orient', '-colorspace', 'sRGB', '-alpha', 'on',
+               '-crop', f'1x1+{px}+{py}', '+repage', '-depth', '8', 'rgba:-')
+    if len(rgba) != 4:
+        raise ValueError('Could not sample this image.')
+    result = dict(width=width,height=height,x=x,y=y,pixelX=px,pixelY=py,
+                  colour='#'+rgba[:3].hex(),alpha=rgba[3])
+    if preview:
+        result['before'] = thumbnail(path)
+    return result
+
+
+def colour_remove(path, data, target, work):
+    colour = data.get('colour','#ffffff')
+    if not isinstance(colour,str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',colour):
+        raise ValueError('Enter a colour as #RRGGBB.')
+    try:
+        tolerance = float(data.get('tolerance',10))
+        feather = float(data.get('feather',0))
+    except (TypeError,ValueError):
+        raise ValueError('Use tolerance 0–100% and feathering 0–50 pixels.') from None
+    if not math.isfinite(tolerance) or not math.isfinite(feather) or not (0 <= tolerance <= 100 and 0 <= feather <= 50):
+        raise ValueError('Use tolerance 0–100% and feathering 0–50 pixels.')
+    scope = data.get('scope','contiguous')
+    if scope not in ('contiguous','global'):
+        raise ValueError('Choose contiguous or global colour removal.')
+    source, mask, alpha = (work/name for name in ('source.png','mask.png','alpha.png'))
+    run('magick',str(path)+'[0]','-auto-orient','-colorspace','sRGB',source)
+    # Ignore source alpha for selection; multiply it back in only after feathering.
+    run('magick',source,'-alpha','off','-fuzz',f'{tolerance}%',
+        '-transparent',colour,'-alpha','extract',mask)
+    if scope == 'contiguous':
+        point = source_info(source,data)
+        px, py = point['pixelX'],point['pixelY']
+        selected = run('magick',mask,'-crop',f'1x1+{px}+{py}','+repage','-depth','8','gray:-')
+        if selected != bytes([0]):
+            raise ValueError('The selected point does not match this colour. Click another point, increase tolerance, or use global removal.')
+        # Red is a sentinel absent from the binary mask; disconnected matches stay opaque.
+        run('magick',mask,'-colorspace','sRGB','-alpha','off','-fuzz','0',
+            '-fill','#ff0000','-draw',f'color {px},{py} floodfill',
+            '-transparent','#ff0000','-alpha','extract',mask)
+    if feather:
+        run('magick',mask,'-blur',f'0x{feather}',mask)
+    run('magick',source,'-alpha','extract',mask,'-compose','Multiply','-composite',alpha)
+    run('magick',source,alpha,'-alpha','off','-compose','CopyOpacity','-composite',target)
+
+
 def render(tool, path, data, work, report=lambda value: None):
     if tool == "background":
+        method = data.get('method','ai')
+        if method not in ('ai','colour'):
+            raise ValueError('Choose AI or colour-based background removal.')
+        if method == 'colour':
+            target = work / (path.stem + '-transparent.png')
+            report(5)
+            with tempfile.TemporaryDirectory(dir=work) as folder:
+                colour_remove(path,data,target,Path(folder))
+            report(95)
+            return target
         model = system_info.model()
         if not model:
             raise ValueError("U²-Net missing. Supply u2net.onnx in ~/.u2net or U2NET_HOME.")
