@@ -123,3 +123,95 @@ def destination(tool, source, configured='', temporary=False, choose=False):
     if temporary:
         return None
     return Path(configured).expanduser() if configured else source.parent
+
+
+class WebModuleDisabled(ValueError):
+    """Web availability is independent of CLI/runtime dependency availability."""
+
+
+def modules_file():
+    return folders_file().with_name('web-modules.json')
+
+
+def module_preferences():
+    """Missing/new IDs default on; retain unknown future IDs when saving."""
+    try:
+        document = json.loads(modules_file().read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise ValueError('Cannot read web-modules.json: '+str(exc)) from exc
+    if (not isinstance(document,dict) or document.get('schema_version') != 1
+            or not isinstance(document.get('enabled'),dict)
+            or any(not isinstance(k,str) or type(v) is not bool for k,v in document['enabled'].items())):
+        raise ValueError('Invalid web-modules.json; repair the module preferences file.')
+    return document['enabled']
+
+
+def module_controllable(definition):
+    return definition['route'] and definition['view'] != 'internal'
+
+
+def module_state(id, preferences):
+    definition = REGISTRY.get(id)
+    enabled = preferences.get(id,True) if module_controllable(definition) else True
+    blocked = None if enabled else id
+    target = definition.get('alias')
+    if not blocked and target and not preferences.get(target,True):
+        blocked = target
+    return dict(enabled=enabled, web_enabled=blocked is None, disabled_by=blocked,
+                controllable=module_controllable(definition))
+
+
+def set_module_enabled(id, enabled):
+    import fcntl
+    definition = REGISTRY.get(id)
+    if type(enabled) is not bool:
+        raise ValueError('Module enabled must be boolean.')
+    if not module_controllable(definition):
+        raise ValueError('Core dashboard, Settings and queue/history must remain accessible.')
+    path = modules_file()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    # Merge one switch under a cross-process lock; never rewrite tool settings.
+    with path.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        preferences = module_preferences()
+        preferences[id] = enabled
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile('w',dir=path.parent,delete=False) as output:
+                temporary = Path(output.name)
+                json.dump(dict(schema_version=1,enabled=preferences),output,indent=2)
+            temporary.replace(path)
+        finally:
+            if temporary:
+                temporary.unlink(missing_ok=True)
+
+
+def require_web_module(id):
+    definition = REGISTRY.get(id)
+    if not module_controllable(definition):
+        return
+    try:
+        state = module_state(id,module_preferences())
+    except ValueError as exc:
+        raise WebModuleDisabled(str(exc)+' Open Modules settings for details.') from exc
+    if not state['web_enabled']:
+        name = REGISTRY.get(state['disabled_by'])['name']
+        raise WebModuleDisabled(f'{definition["name"]} is disabled for the web dashboard'+
+                                (f' because {name} is disabled.' if state['disabled_by'] != id else '.')+
+                                ' Re-enable it in Settings → Modules. Existing jobs continue.')
+
+
+def web_registry(*, availability=False):
+    payload = REGISTRY.payload(availability=availability)
+    try:
+        preferences = module_preferences()
+        payload['modules_error'] = ''
+    except ValueError as exc:
+        # Keep core UI/settings/history accessible even if preferences are damaged.
+        preferences = {m['id']:False for m in REGISTRY.modules if module_controllable(m)}
+        payload['modules_error'] = str(exc)
+    for definition in payload['modules']:
+        definition.update(module_state(definition['id'],preferences))
+    return payload

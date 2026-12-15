@@ -1,4 +1,5 @@
 """One loopback listener for the MediaScripts dashboard and its tools."""
+import html
 import importlib.util
 import json
 import os
@@ -18,7 +19,7 @@ LIB = HERE.parent
 sys.path.insert(0, str(LIB / 'frameconvert'))
 sys.path.insert(0, str(LIB))
 sys.path.insert(0, str(HERE))
-from jobs import Jobs
+from jobs import Jobs, web_submission_guard
 from tool_registry import REGISTRY
 import system_info
 import audio
@@ -30,7 +31,7 @@ import scenepack
 import video_tools
 import downloader
 import ai_tools
-from media_settings import folders_file
+from media_settings import folders_file, web_registry, require_web_module, set_module_enabled, WebModuleDisabled
 from media_settings import check_folder, cli_settings, presence_defaults, save_settings, destination, load_folders, save_folders
 
 MEDIA = tuple(m['id'] for m in REGISTRY.modules if m.get('transport')=='media')
@@ -165,6 +166,10 @@ def desktop(name, data):
     global presence, presence_log
     action = data['action']
     if name == 'settings':
+        if action == 'modules':
+            if 'id' in data:
+                set_module_enabled(data['id'], data.get('enabled'))
+            return web_registry(availability=True)
         if action in ('preferences','chains'):
             path = folders_file().with_name('studio-chains.json' if action=='chains' else 'utility-settings.json')
             if 'settings' in data:
@@ -285,14 +290,37 @@ class Dashboard(BaseHTTPRequestHandler):
         super().send_header(key, value)
 
     def dispatch(self):
+        token = web_submission_guard.set(require_web_module) if self.command=='POST' else None
+        try:
+            return self.dispatch_request()
+        except WebModuleDisabled as exc:
+            if self.command=='POST':
+                body=json.dumps(dict(error=str(exc),code='module_disabled',settings='/#settings/modules')).encode()
+                content_type='application/json'
+            else:
+                body=('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
+                      '<title>Tool disabled · MediaScripts</title><body style="background:#101315;color:#edf1f3;font:18px system-ui;padding:5vw">'
+                      '<h1>Tool disabled</h1><p>'+html.escape(str(exc))+'</p>'
+                      '<p><a style="color:#b2f581" href="/#settings/modules">Open Modules settings</a></p></body>').encode()
+                content_type='text/html; charset=utf-8'
+            self.send_response(403);self.send_header('Content-Type',content_type)
+            self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store')
+            self.send_header('X-Frame-Options','SAMEORIGIN');self.end_headers();self.wfile.write(body)
+        finally:
+            if token is not None:
+                web_submission_guard.reset(token)
+
+    def dispatch_request(self):
         if self.headers.get('Host') != host:
             return self.send_error(403)
         self.tool, _, endpoint = self.path[1:].partition('/')
         if self.command == 'POST' and self.headers.get('Origin') != url:
             return self.send_error(403)
         if self.path == '/registry.json' and self.command == 'GET':
-            return apps['convert'].Handler.send(self, REGISTRY.payload(availability=True))
+            return apps['convert'].Handler.send(self, web_registry(availability=True))
         definition = REGISTRY.get(self.tool) if self.tool in TOOLS else None
+        if definition and not (self.command=='GET' and self.tool in VIDEO and endpoint.startswith(('status/','progress/'))):
+            require_web_module(self.tool)
         if self.command == 'GET' and definition:
             if not endpoint and definition['redirect']:
                 self.send_response(302);self.send_header('Location', '/#'+self.tool);self.end_headers();return
@@ -312,7 +340,7 @@ class Dashboard(BaseHTTPRequestHandler):
             self.send = handler.send.__get__(self)
             return getattr(handler, 'do_'+self.command)(self)
         if self.path == '/' and self.command == 'GET':
-            payload = json.dumps(REGISTRY.payload(), ensure_ascii=True).replace('<', '\\u003c')
+            payload = json.dumps(web_registry(), ensure_ascii=True).replace('<', '\\u003c')
             page = (HERE/'index.html').read_text().replace('/*MODULE_REGISTRY*/null', payload)
             return apps['convert'].Handler.send(self, page.encode())
         if self.tool not in TOOLS or self.command != 'POST':
@@ -427,6 +455,8 @@ class Dashboard(BaseHTTPRequestHandler):
                         raise ValueError('Invalid request.')
                 else:
                     return self.send_error(400)
+        except WebModuleDisabled:
+            raise
         except Exception as exc:
             result = {'error':str(exc)}
         apps['convert'].Handler.send(self, result)

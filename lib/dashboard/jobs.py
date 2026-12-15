@@ -1,5 +1,6 @@
 """Single writer and FIFO consumer for a local dashboard."""
 
+from contextvars import ContextVar
 import fcntl
 import json
 import os
@@ -14,6 +15,16 @@ import tempfile
 import threading
 import time
 import uuid
+
+
+# Set only by an HTTP request, never by workers/recovery consumers.
+web_submission_guard = ContextVar('web_submission_guard', default=None)
+
+
+def check_web_submission(tool):
+    guard = web_submission_guard.get()
+    if guard is not None:
+        guard(tool)
 
 
 def publish(source, folder):
@@ -99,6 +110,7 @@ class Jobs:
             )
 
     def submit(self, tool, data, folder):
+        check_web_submission(tool)
         if tool == 'downloader':return self.downloads.submit(data,folder)
         key = uuid.uuid4().hex
         with self.lock:
@@ -158,6 +170,8 @@ class Jobs:
                             self.db.execute("DELETE FROM jobs WHERE id=?", (job["id"],))
                 return {}
             job = self.get(request["id"])
+            if action in ("retry","restart"):
+                check_web_submission(job["tool"])
             if job["tool"] == "downloader":return self.downloads.action(request)
             if action == "retry" and job["status"] in ("failed", "cancelled", "interrupted"):
                 return self.submit(job["tool"], job["data"], job["folder"])

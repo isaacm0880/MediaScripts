@@ -1,3 +1,14 @@
+# Development status — Phase 8B in progress
+
+Backend milestone: persistent web-only switches default on for existing/new IDs;
+core Settings/queue protected, aliases respect parent state, disabled routes and
+web submissions/retries enforced. Existing queued/running jobs execute without
+availability checks. Three focused backend tests pass, including actual queued
+fixture completion across disable and restart, preserved preset/project data,
+cross-route submission enforcement and concurrent preference writes.
+Next: Modules Settings UI, navigation/handoff filtering, installed browser smoke,
+documentation, issue #4, installation comparison and push. No Phase 8C work.
+
 # Development status — Phase 8A complete
 
 Branch `pre`. Remaining future improvements are Phase 8, delivered separately.
