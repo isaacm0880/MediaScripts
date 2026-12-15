@@ -332,7 +332,7 @@ The dashboard binds to 127.0.0.1 on a random port. It requires no Python
 packages beyond the standard library. Install FFmpeg, ImageMagick and KDialog
 for media processing and the desktop picker.
 
-### Tool registration (Phase 8A)
+### Tool registration and web availability (Phases 8A–8B)
 
 The dashboard's tool IDs, names, categories, navigation, page routes, legacy
 aliases, export-folder keys and dependency declarations come from the validated
@@ -344,9 +344,30 @@ Availability is a prerequisite check, not a claim of working inference or GPU su
 New first-party workspaces can register a page and backend using the existing
 queue/settings adapters without editing unrelated tools. See the
 [developer guide](docs/tool-modules.md) for the format, contracts and tests.
-Existing specialized processing remains in place. Enable/disable and installation
-controls, external plugins, non-AI background removal and broader custom presets
-remain later Phase 8 milestones; the dashboard layout is unchanged.
+Existing specialized processing remains in place.
+
+**Settings → Modules** has labelled web enable/disable switches. All existing and
+new tools default on when no preference exists. Disabled tools disappear from
+navigation and handoff choices; direct dashboard links explain the state and
+link to Modules settings. API submissions and retries are rejected. Settings,
+queue/history and the dashboard remain accessible. Legacy entries have their own
+switches and also require their main workspace; the status explains any parent
+block even when the legacy entry's saved switch is on.
+
+Disabling does not uninstall dependencies, stop existing work or remove projects,
+configuration, history or presets. Running/queued jobs continue; existing download
+pause/resume/cancel controls remain available in shared queue APIs. Re-enable a
+tool to submit new work or retry. Preferences live in
+`~/.config/media-tools/web-modules.json` (`XDG_CONFIG_HOME` respected) and survive
+updates. Open tabs refresh availability within five seconds or on window focus.
+Missing prerequisites are shown separately from the web switch.
+
+These are unified-dashboard web controls. CLI/native desktop tools and independent
+legacy converter servers remain unchanged; web launchers opening the unified
+dashboard respect its switches. The switches are not a security sandbox and do
+not disable processing helpers reused inside an already accepted workflow.
+Installation/removal, external plugins, non-AI background removal and broader
+custom presets remain later milestones.
 
 ### Shared settings
 

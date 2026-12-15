@@ -1,4 +1,4 @@
-# Dashboard module registry (Phase 8A)
+# Dashboard module registry and web switches (Phases 8A–8B)
 
 `lib/dashboard/modules.json` is the shipped catalogue. `lib/tool_registry.py`
 validates it at startup. IDs are persistent identifiers in URLs, queue history,
@@ -15,6 +15,43 @@ not execute inference, download weights, or prove hardware/feature availability.
 Missing dependencies do not hide tools. Card tooltips report known prerequisites;
 Settings retains the fuller dependency/hardware diagnostic. Optional runtimes
 and model-specific checks still belong to their existing workspaces.
+
+## Web availability (Phase 8B)
+
+Settings → Modules uses shared `media_settings` helpers and atomic
+`web-modules.json` preferences, with a cross-process lock when merging a single
+switch. Absent preferences (including newly registered IDs) default on. Unknown
+future IDs are retained during updates. Never remove catalogue definitions,
+folder keys or stored presets to hide a tool.
+
+The unified server decorates `/registry.json` and its bootstrap payload with:
+`enabled` (stored preference), `web_enabled` (effective access), `disabled_by`
+(own ID or disabled alias parent), and `controllable`. These are derived response
+fields, not new catalogue definition fields. Core `internal` routes (Settings
+and queue/history) stay on; folder-only entries have no switch. Alias switches
+control their legacy entry/API and also require the main workspace. For example,
+turning off Image Converter blocks the old PNG route; turning off only the old
+PNG entry does not remove PNG format support inside Image Converter.
+
+Disabled pages return an explanatory HTTP 403 with a link to Modules settings;
+disabled POST routes return JSON with `code: "module_disabled"`. Web admission
+checks in `Jobs.submit` and queue retry/restart cover cross-route submissions.
+The guard is scoped to HTTP requests. Worker execution/recovery is not gated,
+so already accepted work can finish. Shared status/history and cancellation or
+resume of an existing paused download remain accessible. New retries require
+re-enabling the tool. The existing standalone CLI/native tools and independent
+legacy converter servers keep working; these preferences govern the unified
+server, not subprocess/helper algorithms or untrusted-code security.
+
+Keep new tool handoffs consistent: call parent `setHandoffOptions(select, pairs)`
+for dynamic destination choices, or add `data-tool-target="<id>"` to a static
+handoff button. The shared controller filters/restores them when preferences
+change. It refreshes open tabs within five seconds or on focus. Missing
+prerequisites remain a separate diagnostic, regardless of switch state.
+
+Malformed preference files leave core Settings/history accessible and block tool
+access with a visible error; repair the JSON file rather than silently resetting
+preferences. No settings, project or job migration is performed.
 
 ## Add a first-party workspace
 
@@ -110,8 +147,9 @@ plugin APIs. Preserve existing legacy alias initialization (PNG options, square
 cropping, Resolve preset) when changing the shared dashboard.
 
 This is a trusted first-party catalogue, loaded from a fixed shipped path at
-startup. It is **not** external plugin discovery, hot loading, enable/disable,
+startup. It is **not** external plugin discovery, hot loading,
 installation/removal, or a sandbox for untrusted Python. Install source updates
-and restart the dashboard after registration changes. No automatic model or
-runtime installation occurs. Phase 8B could add persistent user enable/disable
-controls while retaining definitions, settings, history and queued jobs.
+and restart the dashboard after registration changes; web switch changes apply
+without a restart. No automatic model or runtime installation occurs. Installation
+and removal, external plugins, non-AI background removal and broader presets remain
+later milestones.

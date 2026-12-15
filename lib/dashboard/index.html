@@ -23,13 +23,16 @@ input[role=switch]{appearance:none;position:relative;width:44px;height:24px;padd
 input[role=switch]::after{content:'';position:absolute;width:16px;height:16px;left:3px;top:3px;background:#edf1f3;border-radius:50%;transition:transform .15s}
 input[role=switch]:checked{background:#365326;border-color:#b2f581}input[role=switch]:checked::after{transform:translateX(20px);background:#b2f581}
 input[role=switch]:disabled{opacity:.45;cursor:default}input[role=switch]:focus-visible{outline:2px solid #b2f581;outline-offset:3px}
+.moduleRow{padding:12px 0;border-bottom:1px solid #31393e}.moduleRow label,.moduleRow p{margin:6px 0}#disabledTool a{color:#b2f581;text-decoration:underline}
 #keyboardError,#presenceError{color:#ffb7a6}
 #history section{margin-top:12px}progress{accent-color:#b2f581;margin-right:16px}
 </style>
 <header><a href="#home"><b>◩</b> MediaScripts</a><select id="nav" aria-label="Switch tool"><option value="home">All tools</option></select><a href="#queue" style="font:inherit;letter-spacing:0">Queue</a><a href="#settings" style="font:inherit;letter-spacing:0">Settings</a><small>● Local processing</small></header>
 <main id="home"><h1>Media tools</h1></main>
 <main id="settings" hidden><section>
-<h1>Settings</h1><details><summary>Dependencies &amp; hardware</summary>
+<h1>Settings</h1><div id="moduleSettings"><h2>Modules</h2>
+<p>Enable tools for the web dashboard. Disabling hides web access and prevents new jobs; it does not uninstall anything, cancel existing work or change CLI commands. Legacy entries also require their main workspace to be enabled.</p>
+<div id="moduleRows"></div><p id="moduleStatus" role="status"></p></div><details><summary>Dependencies &amp; hardware</summary>
 <p><button id="inspect">Check this machine</button></p><div id="report"></div></details><h2>Export folders</h2>
 <p>Set one default for all web tools, then override it for individual tools. Leave a field blank to inherit the default.</p>
 <fieldset id="folderFields" disabled>
@@ -48,6 +51,7 @@ input[role=switch]:disabled{opacity:.45;cursor:default}input[role=switch]:focus-
 <button class="primary" id="batchRun">Queue batch</button><p id="batchStatus" role="status"></p></fieldset>
 <button id="clear">Clear finished history</button><p id="queueStatus" role="status"></p></section>
 <div id="history"></div></main>
+<main id="disabledTool" hidden><section><h1>Tool disabled</h1><p id="disabledReason"></p><p><a href="#settings/modules">Open Modules settings</a></p></section></main>
 <div id="video"></div>
 <main id="utility" hidden><section>
 <h1 id="heading"></h1><p id="description"></p>
@@ -93,10 +97,10 @@ input[role=switch]:disabled{opacity:.45;cursor:default}input[role=switch]:focus-
 <label><input type="checkbox" id="hide" checked> Hide project name</label>
 <div class="row"><button id="save">Save settings</button><button id="reload">Reload settings</button></div>
 <p>Settings are shared with the desktop app. Starting shares Resolve activity with Discord. The switch controls the worker started here; a desktop app worker is shown but must be stopped in that app. Closing this tab leaves the server running.</p>
-<h2>Keyboard fix</h2>
+<div data-tool-target="keyboard"><h2>Keyboard fix</h2>
 <p>Enabling the fix unloads KDE’s global appmenu module for all applications. Switch off to restore it.</p>
 <label><input id="keyboardToggle" type="checkbox" role="switch" disabled> Enable Resolve keyboard shortcut fix</label>
-<p id="keyboardStatus" role="status"></p><p id="keyboardError" role="alert"></p>
+<p id="keyboardStatus" role="status"></p><p id="keyboardError" role="alert"></p></div>
 </div>
 <div class="row" id="exportActions"><button class="primary" id="run"></button><button id="secondary"></button></div>
 </fieldset><p role="status" id="message"></p>
@@ -107,19 +111,72 @@ const registry=/*MODULE_REGISTRY*/null;
 const modules=Object.fromEntries(registry.modules.map(m=>[m.id,m]));
 const tools=Object.fromEntries(registry.modules.map(m=>[m.id,[m.name,m.description,m.icon]]));
 const groups=registry.categories.map(c=>[c.name,c.color,registry.modules.filter(m=>m.navigation&&m.category===c.id).map(m=>m.id)]);
-for(const [title,color,ids] of groups){
- const h=document.createElement('h2');h.textContent=title;$('home').append(h);
- const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
- for(const id of ids){
-  const [label,detail,path]=tools[id];$('nav').add(new Option(label,id));
-  const a=document.createElement('a');a.href='#'+id;a.className='card';
-  a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg><i>↗</i><strong>'+label+'</strong><p>'+detail+'</p>';
-  grid.append(a)
+function webToolEnabled(id){return !!modules[id]&&modules[id].web_enabled!==false}
+function renderNavigation(){
+ const previous=$('nav').value;$('nav').replaceChildren(new Option('All tools','home'));
+ $('home').replaceChildren();const heading=document.createElement('h1');heading.textContent='Media tools';$('home').append(heading);
+ for(const [title,color,candidates] of groups){
+  const ids=candidates.filter(webToolEnabled);if(!ids.length)continue;
+  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
+  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
+  for(const id of ids){
+   const [label,detail,path]=tools[id];$('nav').add(new Option(label,id));
+   const a=document.createElement('a');a.href='#'+id;a.className='card';
+   a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg><i>↗</i><strong>'+label+'</strong><p>'+detail+'</p>';
+   const availability=modules[id].availability;
+   if(availability){a.dataset.available=String(availability.available);a.title=availability.dependencies.map(d=>d.name+': '+d.detail+(d.optional?' (optional)':'')).join('\n')}
+   grid.append(a)
+  }
+ }
+ for(const module of registry.modules)if(module.selector&&webToolEnabled(module.id))$('nav').add(new Option(module.selector,module.id));
+ $('nav').value=[...$('nav').options].some(o=>o.value===previous)?previous:'home'
+}
+renderNavigation();
+function setHandoffOptions(select,pairs){
+ select._toolChoices=pairs;const previous=select.value;
+ select.replaceChildren(...pairs.filter(([id])=>!id||webToolEnabled(id)).map(([id,label])=>new Option(label,id)));
+ if([...select.options].some(o=>o.value===previous))select.value=previous;
+ select.disabled=!select.options.length
+}
+function syncHandoffs(doc){
+ for(const element of doc.querySelectorAll('[data-tool-target]'))element.hidden=!webToolEnabled(element.dataset.toolTarget);
+ for(const select of doc.querySelectorAll('select'))if(select._toolChoices)setHandoffOptions(select,select._toolChoices)
+}
+function renderModules(){
+ $('moduleRows').replaceChildren();
+ for(const module of registry.modules.filter(m=>m.route)){
+  const box=document.createElement('div'),label=document.createElement('label'),toggle=document.createElement('input');box.className='moduleRow';
+  toggle.type='checkbox';toggle.role='switch';toggle.id='module-'+module.id;toggle.checked=module.enabled!==false;toggle.disabled=!module.controllable;
+  label.htmlFor=toggle.id;label.append(toggle,document.createTextNode(module.name+(module.alias?' · legacy entry':'')));
+  const status=document.createElement('p');status.id='module-state-'+module.id;toggle.setAttribute('aria-describedby',status.id);
+  status.textContent=!module.controllable?'Always enabled · core dashboard service':module.web_enabled?'Enabled for web':module.disabled_by!==module.id?'Blocked by disabled '+tools[module.disabled_by][0]+'; saved switch preference retained.':'Disabled for web · existing work is retained.';
+  const deps=document.createElement('p');deps.style.fontSize='13px';
+  const missing=module.availability?.dependencies.filter(d=>!d.optional&&!d.available).map(d=>d.name)||[];
+  deps.textContent=missing.length?'Missing prerequisites: '+missing.join(', ')+' (separate from the web switch).':'Dependencies: '+(module.availability?'known required prerequisites found; optional features may need more.':'checking…');
+  toggle.onchange=async()=>{
+   toggle.disabled=true;$('moduleStatus').textContent='Saving…';
+   try{applyModules(await request('settings',{action:'modules',id:module.id,enabled:toggle.checked}));$('moduleStatus').textContent=module.name+' web preference saved.'}
+   catch(e){toggle.checked=module.enabled!==false;toggle.disabled=!module.controllable;$('moduleStatus').textContent=e.message}
+  };
+  box.append(label,status,deps);$('moduleRows').append(box)
  }
 }
+let moduleSnapshot='';
+function applyModules(next){
+ const snapshot=JSON.stringify([next.modules,next.modules_error]);if(snapshot===moduleSnapshot)return;moduleSnapshot=snapshot;
+ for(const m of next.modules)if(modules[m.id])Object.assign(modules[m.id],m);
+ renderNavigation();renderModules();$('moduleStatus').textContent=next.modules_error||'';
+ syncHandoffs(document);for(const frame of $('video').children)if(frame.contentDocument)syncHandoffs(frame.contentDocument);
+ lastList='';updatePresets(presets,true);route()
+}
+async function refreshModules(){
+ try{const response=await fetch('/registry.json');if(!response.ok)throw Error('Could not read module availability.');applyModules(await response.json())}
+ catch(e){$('moduleStatus').textContent=e.message}
+}
 let presets={},lastList='';
-const exporters=()=>registry.modules.filter(m=>m.exporter).map(m=>m.id);
+const exporters=()=>registry.modules.filter(m=>m.exporter&&webToolEnabled(m.id)).map(m=>m.id);
 function sendTo(id,path){
+ if(!webToolEnabled(id)){location.hash=id;route();return}
  if(modules[id]?.view==='iframe'){
   location.hash=id;route();
   const frame=$('frame-'+id);
@@ -145,8 +202,8 @@ function jobActions(box,job){
   const p=document.createElement('p');p.textContent=job.result.message;box.append(p)
  }
  if(!job.result?.output)return;
- const select=document.createElement('select');select.add(new Option('Send to…',''));
- for(const id of [...exporters(),'music','ai'])select.add(new Option(tools[id][0],id));
+ const select=document.createElement('select');select.setAttribute('aria-label','Send to tool');
+ setHandoffOptions(select,[['','Send to…'],...[...registry.modules.filter(m=>m.exporter).map(m=>m.id),'music','ai'].map(id=>[id,tools[id][0]])]);
  let output=job.result.output;
  if(job.result.files?.length){
   const file=document.createElement('select');
@@ -157,13 +214,13 @@ function jobActions(box,job){
  select.onchange=()=>{if(select.value)sendTo(select.value,output)};
  box.append(' ',select)
 }
-function updatePresets(next){
- if(JSON.stringify(next)===JSON.stringify(presets))return;
+function updatePresets(next,force=false){
+ if(!force&&JSON.stringify(next)===JSON.stringify(presets))return;
  presets=next;
  const select=$('presets'),previous=select.value;select.replaceChildren();
- for(const [name,p] of Object.entries(next))select.add(new Option(tools[p.tool][0]+' · '+name,name));
+ for(const [name,p] of Object.entries(next)){const option=new Option(tools[p.tool][0]+' · '+name+(!webToolEnabled(p.tool)?' (web tool disabled)':''),name);option.disabled=!webToolEnabled(p.tool);select.add(option)}
  if(Object.hasOwn(next,previous))select.value=previous;
- $('batch').hidden=!select.length
+ $('batch').hidden=!select.length;$('batchRun').disabled=!webToolEnabled(next[select.value]?.tool)
 }
 $('forget').onclick=async()=>{
  try{await request('queue',{action:'forget',name:$('presets').value});queueAction()}catch(e){alert(e.message)}
@@ -174,6 +231,7 @@ $('batchRun').onclick=async()=>{
  $('batchRun').disabled=true;
  let count=0;
  try{
+  if(!preset||!webToolEnabled(preset.tool))throw Error('Re-enable this preset’s tool in Settings → Modules before submitting new jobs.');
   for(const f of files)paths.push((await request(preset.tool,null,f)).path);
   if(preset.tool==='scenepack')throw Error('Apply Scenepack export settings inside a reviewed project; clip selections cannot be batch-applied to new files.');
   while(paths.length){
@@ -196,7 +254,7 @@ $('inspect').onclick=async()=>{
   }
  }catch(e){$('report').textContent=e.message}
 };
-for(const module of registry.modules)if(module.selector)$('nav').add(new Option(module.selector,module.id));
+
 async function queueAction(action='list',id){
  try{
   const r=await request('queue',{action,id});
@@ -222,7 +280,7 @@ async function queueAction(action='list',id){
     const bar=add('progress','');bar.max=100;
     if(job.percent!=null){bar.value=job.percent;add('span',' '+job.percent+'% ')}
    }
-   if(!job.result)add('button',active?'Cancel':'Retry').onclick=()=>queueAction(active?'cancel':'retry',job.id);
+   if(!job.result){const action=add('button',active?'Cancel':'Retry');action.disabled=!active&&!webToolEnabled(job.tool);if(action.disabled)action.title='Re-enable the web tool in Modules settings to retry.';action.onclick=()=>queueAction(active?'cancel':'retry',job.id)}
    jobActions(box,job);return box
   });
   $('history').replaceChildren(...nodes)
@@ -273,22 +331,25 @@ function paint(){
  $('path').value=s.path;$('choose').checked=s.choose
 }
 function route(){
- let id=location.hash.slice(1);const legacyResolve=id==='resolve';
- if(modules[id]?.alias){
+ let id=location.hash.slice(1).split('/')[0];const blocked=!!modules[id]&&!webToolEnabled(id),legacyResolve=id==='resolve';
+ if(!blocked&&modules[id]?.alias){
   if(id==='square')$('coverCrop').checked=true;
   if(id==='png'){$('imageFormat').value='png';$('pngNative').checked=true;$('width').value=$('height').value='';$('strip').checked=false;adjust()}
   id=modules[id].alias;history.replaceState(null,'','#'+id)
  }
  if(!Object.hasOwn(tools,id))id='home';
  if(current!==id)$('sample').pause();
- current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
+ current=id;$('nav').value=blocked?'home':id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
+ $('disabledTool').hidden=!blocked;
+ if(blocked){const module=modules[id];$('disabledReason').textContent=module.name+' is disabled for the web dashboard'+(module.disabled_by&&module.disabled_by!==id?' because '+tools[module.disabled_by][0]+' is disabled.':'.')+' Re-enable it in Modules settings. Existing jobs and saved data are retained.'}
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
- for(const child of $('video').children){child.hidden=true;if(modules[child.id.slice(6)]?.pause&&child.id!=='frame-'+id)child.contentWindow.pauseStudio?.()}
+ for(const child of $('video').children){child.hidden=true;if(modules[child.id.slice(6)]?.pause&&(child.id!=='frame-'+id||blocked))child.contentWindow.pauseStudio?.()}
  $('queue').hidden=id!=='queue';
+ if(blocked){window.scrollTo(0,0);return}
  if(id==='queue')queueAction();
  else if(modules[id]?.view==='iframe'){
   let frame=$('frame-'+id);
-  if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src=modules[id].url;$('video').append(frame)}
+  if(!frame){frame=document.createElement('iframe');frame.addEventListener('load',()=>syncHandoffs(frame.contentDocument));frame.id='frame-'+id;frame.title=tools[id][0];frame.src=modules[id].url;$('video').append(frame)}
   if(legacyResolve)frame.addEventListener('load',()=>{const select=frame.contentDocument.getElementById('preset');select.value='resolve';select.dispatchEvent(new Event('change'))},{once:true});
   if(legacyResolve){frame.src='/resolve/'}
   frame.hidden=false
@@ -302,13 +363,14 @@ function route(){
   $('secondary').hidden=media;$('secondary').textContent=id==='presence'?'Stop presence':'Disable fix';
   paint();outputHint();if(id==='presence')refresh();if(id==='presence'&&!state(id).busy&&!state(id).dirty)loadPresence()
  }
- window.scrollTo(0,0)
+ if(location.hash==='#settings/modules')$('moduleSettings').scrollIntoView();else window.scrollTo(0,0)
 }
 async function request(id,data,file){
  if(id==='cover'&&data?.square&&['preview','enqueue','export'].includes(data.action))id='square';
  const res=await fetch('/'+id+(file?'/drop':'/api'),{method:'POST',headers:file?{'Content-Type':'application/octet-stream','X-Name':encodeURIComponent(file.name)}:{'Content-Type':'application/json'},body:file||JSON.stringify(data)});
- if(!res.ok)throw Error('Request failed ('+res.status+')');
- const result=await res.json();if(result.error)throw Error(result.error);return result
+ const result=await res.json().catch(()=>{throw Error('Request failed ('+res.status+')')});
+ if(result.code==='module_disabled')refreshModules();
+ if(result.error)throw Error(result.error);if(!res.ok)throw Error('Request failed ('+res.status+')');return result
 }
 async function task(fn){
  const id=current,s=state(id);if(s.busy)return;
@@ -337,7 +399,7 @@ function desktopState(id,r){
 async function refresh(){
  if(current!=='presence')return;
  await Promise.all(['presence','keyboard'].map(async id=>{
-  if(desktopBusy.has(id))return;
+  if(desktopBusy.has(id)||!webToolEnabled(id))return;
   try{const result=await request(id,{action:'status'});if(!desktopBusy.has(id))desktopState(id,result)}
   catch(e){$(id+'Toggle').disabled=true;$(id+'Status').textContent='State unavailable: '+e.message}
  }))
@@ -416,7 +478,7 @@ function execute(second){
  })
 }
 $('run').onclick=()=>execute(false);$('secondary').onclick=()=>execute(true);
-fetch('/registry.json').then(r=>r.json()).then(r=>{for(const m of r.modules){const card=document.querySelector('a.card[href="#'+m.id+'"]');if(card){card.dataset.available=String(m.availability.available);card.title=m.availability.dependencies.map(d=>d.name+': '+d.detail+(d.optional?' (optional)':'')).join('\n')}}}).catch(()=>{});
+renderModules();refreshModules();setInterval(refreshModules,5000);window.addEventListener('focus',refreshModules);
 window.ondragover=e=>{e.preventDefault();$('zone').classList.add('over')};
 window.ondragleave=()=>$('zone').classList.remove('over');
 window.ondrop=e=>{

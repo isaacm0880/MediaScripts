@@ -92,6 +92,64 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.wait_for_selector("#report h2")
         assert "ffmpeg" in page.inner_text("#report")
         assert not errors, errors
+        # Phase 8B: real installed module settings, using the disposable jobs above.
+        def api(data):
+            response=page.request.post(url+'/settings/api',data=data,headers={'Origin':url})
+            assert response.ok
+            return response.json()
+        saved_preferences=api(dict(action='preferences'))
+        before=page.request.post(url+'/queue/api',data=dict(action='list'),headers={'Origin':url}).json()
+        page.goto(url+'/#settings/modules')
+        expect(page.locator('#module-queue')).to_be_checked()
+        expect(page.locator('#module-queue')).to_be_disabled()
+        expect(page.locator('#module-settings')).to_be_disabled()
+        changed=['image','music','crop','resolve','ai','studio']
+        for tool in changed:
+            page.uncheck('#module-'+tool)
+            expect(page.locator('#module-state-'+tool)).to_contain_text('Disabled for web')
+        page.reload()
+        expect(page.locator('#module-image')).not_to_be_checked()
+        expect(page.locator('#module-png')).to_be_checked()
+        expect(page.locator('#module-state-png')).to_contain_text('Blocked by disabled')
+        for tool in ('image','music','crop','ai','studio'):
+            assert not page.locator('#nav option[value="'+tool+'"]').count()
+            assert not page.locator('a.card[href="#'+tool+'"]').count()
+        page.select_option('#nav','queue')
+        for target in page.locator('select[aria-label="Send to tool"]').all():
+            for tool in changed:
+                assert not target.locator('option[value="'+tool+'"]').count()
+        after=page.request.post(url+'/queue/api',data=dict(action='list'),headers={'Origin':url}).json()
+        assert before==after
+        page.select_option('#nav','video')
+        expect(page.frame_locator('#frame-video').locator('#framecut')).to_be_hidden()
+        expect(page.frame_locator('#frame-video').locator('#resolve')).to_be_hidden()
+        direct=page.request.get(url+'/image/')
+        assert direct.status==403 and '/#settings/modules' in direct.text()
+        denied=page.request.post(url+'/image/api',data=dict(action='enqueue',path=src),headers={'Origin':url})
+        assert denied.status==403 and denied.json()['code']=='module_disabled'
+        for width in (1280,375):
+            page.set_viewport_size(dict(width=width,height=820))
+            page.goto(url+'/#png')
+            expect(page.locator('#disabledTool')).to_be_visible()
+            expect(page.locator('#disabledReason')).to_contain_text('disabled')
+            page.locator('#disabledTool a').click()
+            expect(page.locator('#moduleRows')).to_be_visible()
+            assert not page.evaluate('document.documentElement.scrollWidth>innerWidth')
+        # Distinguish preference status from the separate prerequisite status.
+        state=page.locator('#module-image').locator('..').locator('..')
+        expect(state).to_contain_text('Dependencies:')
+        for tool in changed:
+            page.check('#module-'+tool)
+            expect(page.locator('#module-state-'+tool)).to_contain_text('Enabled for web')
+        page.reload()
+        expect(page.locator('#module-image')).to_be_checked()
+        expect(page.locator('#nav option[value="image"]')).to_have_count(1)
+        page.select_option('#nav','video')
+        expect(page.frame_locator('#frame-video').locator('#framecut')).to_be_visible()
+        expect(page.frame_locator('#frame-video').locator('#resolve')).to_be_visible()
+        assert saved_preferences==api(dict(action='preferences'))
+        assert not errors,errors
+        print('module persistence, navigation/handoffs, disabled links/API, core services and re-enable passed',flush=True)
     finally:
         p.terminate()
         p.wait()

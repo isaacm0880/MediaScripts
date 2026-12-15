@@ -81,6 +81,9 @@ def process(data,work,progress):
 ''')
             (root/'lib/dashboard/fixture_proxy.py').write_text('''def api(data):
     from __main__ import jobs
+    if data['action']=='seed':
+        job=dict(id='download-fixture',tool='downloader',data={},folder=data['folder'],status='failed',created=0,elapsed=0)
+        jobs().save(job);return dict(job=job['id'])
     return jobs().submit('fixture-tool',data,data['folder'])
 ''')
             env=dict(os.environ,HOME=tmp,XDG_CONFIG_HOME=str(root/'config'),XDG_STATE_HOME=str(root/'state'),BROWSER='true',U2NET_HOME=str(root/'models'))
@@ -127,6 +130,11 @@ def process(data,work,progress):
                 api('/fixture-tool/api',payload,error=True)
                 api('/fixture-proxy/api',dict(payload,action='proxy',folder=str(root)),error=True)
                 self.assertEqual(len(history()['jobs']),len(before['jobs']))
+                download=api('/fixture-proxy/api',dict(action='seed',folder=str(root)))['job']
+                toggle('downloader',False)
+                for action in ('retry','restart'):
+                    api('/queue/api',dict(action=action,id=download),error=True)
+                self.assertEqual(next(j for j in history()['jobs'] if j['id']==download)['status'],'failed')
                 # A legacy preset can cross from convert to resolve; enforce its destination too.
                 toggle('resolve',False)
                 api('/convert/api',dict(action='convert',preset='resolve',path=str(source)),error=True)

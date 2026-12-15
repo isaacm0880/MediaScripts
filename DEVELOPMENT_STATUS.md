@@ -6,7 +6,9 @@ web submissions/retries enforced. Existing queued/running jobs execute without
 availability checks. Three focused backend tests pass, including actual queued
 fixture completion across disable and restart, preserved preset/project data,
 cross-route submission enforcement and concurrent preference writes.
-Next: Modules Settings UI, navigation/handoff filtering, installed browser smoke,
+Modules UI, navigation/handoff filtering and alias/core explanations are implemented.
+Focused registration/queue/legacy checks: 13 run, 12 passed, one opt-in VA-API skip.
+Next: installed browser smoke,
 documentation, issue #4, installation comparison and push. No Phase 8C work.
 
 # Development status — Phase 8A complete
