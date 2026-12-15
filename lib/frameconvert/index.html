@@ -19,6 +19,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 </style>
 <header><strong><b>◩</b> FrameConvert</strong><small>● Local processing</small></header>
 <h1>Convert video</h1>
+<label>Conversion preset<select id=preset><option value=general>General video conversion</option><option value=resolve>DaVinci Resolve · editing codecs and shared CLI settings</option></select></label>
 <main>
 <section><div id=drop><strong id=name>Drop a video here</strong><p id=details>Use Browse to open large videos directly from disk.</p></div>
 <div class=row><input id=path placeholder="Paste a local file path…" aria-label="Video path"><button id=load>Open</button><button id=browse>Browse…</button></div></section>
@@ -65,30 +66,36 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:10px}#m
 <p id=msg role=status>By default, converted files are saved beside the original.</p><progress hidden id=bar max=100></progress>
 <script>
 const resolveMode=false;
+let activeResolve=resolveMode;
 const $=id=>document.getElementById(id), msg=t=>$('msg').textContent=t;
 let meta=null,busy=false,edited=false;
 async function api(action,data={}){
- const result=await (await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value,...data})})).json();
+ const result=await (await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value,preset:activeResolve?'resolve':'general',...data})})).json();
  if(result.error)throw Error(result.error);return result
 }
 async function task(fn){
  if(busy)return;busy=true;document.querySelector('main').inert=true;
  try{await fn()}catch(err){msg(err.message)}finally{busy=false;document.querySelector('main').inert=false;$('bar').hidden=true}
 }
-if(resolveMode){
- $('workflow').hidden=false;
- $('cli').onchange=settings;
- document.querySelector('.grid').addEventListener('change',()=>edited=true);
- document.title='Resolve Converter Web';
- document.querySelector('header strong').textContent='◩ Resolve Converter';
- document.querySelector('h1').textContent='Prepare for DaVinci Resolve';
- $('standard').hidden=true;
- $('resolveAudio').hidden=$('resolveVideo').hidden=false;
- $('mix').value='keep';
- for(const id of ['video','audio','container'])$(id).onchange=settings;
+$('preset').value=activeResolve?'resolve':'general';
+$('cli').onchange=settings;
+document.querySelector('.grid').addEventListener('change',()=>edited=true);
+for(const id of ['video','audio','container'])$(id).onchange=settings;
+function presetView(){
+ $('workflow').hidden=!activeResolve;
+ $('standard').hidden=activeResolve;
+ $('resolveAudio').hidden=$('resolveVideo').hidden=!activeResolve;
+ $('configNote').hidden=true;document.querySelector('.grid').style.display='';
+ document.querySelector('h1').textContent=activeResolve?'Prepare for DaVinci Resolve':'Convert video';
+ if(activeResolve)$('mix').value='keep';
+ settings()
 }
+$('preset').onchange=()=>task(async()=>{
+ activeResolve=$('preset').value==='resolve';edited=false;presetView();
+ if($('path').value.trim())await openClip($('path').value.trim())
+});
 function settings(){
- if(resolveMode){
+ if(activeResolve){
   const useCLI=!!$('cli').value;
   document.querySelector('.grid').style.display=useCLI?'none':'';
   $('configNote').hidden=!useCLI;
@@ -119,7 +126,7 @@ function reset(){
 }
 async function openClip(path){
  reset();$('path').value=path;msg('Reading streams…');meta=await api('probe');
- if(resolveMode&&!edited){
+ if(activeResolve&&!edited){
   const cfg=meta.defaults;
   $('container').value=['mov','mkv'].includes(cfg.CONTAINER)?cfg.CONTAINER:cfg.SUBS==='keep'?'mkv':'mov';
   $('subs').checked=cfg.SUBS==='keep';
@@ -141,9 +148,9 @@ function showFolder(saved){
 }
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||!e.data?.folders)return;
- const f=e.data.folders;showFolder(f[resolveMode?'resolve':'convert']||f.default)
+ const f=e.data.folders;showFolder(f[activeResolve?'resolve':'convert']||f.default)
 });
-$('profile').onchange=settings;settings();
+$('profile').onchange=settings;presetView();
 $('path').oninput=reset;$('path').onkeydown=e=>{if(e.key==='Enter')$('load').click()};
 $('load').onclick=()=>task(()=>openClip($('path').value.trim()));
 $('browse').onclick=()=>task(async()=>{const r=await api('pick');if(r.path)await openClip(r.path)});

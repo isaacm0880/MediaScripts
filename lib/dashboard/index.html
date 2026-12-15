@@ -101,7 +101,7 @@ const tools={
  background:['Remove background','Export a transparent PNG with a local U²-Net model. Requires the optional AI runtime.','M12 3a9 9 0 1 0 0 18V3M16 4l4 4M16 10l5 5M16 16l2 2'],
  audio:['Audio extractor','Listen to individual tracks, convert audio or copy a stream.','M3 12h3l3-8 5 16 3-8h4'],
  crop:['Framecut','Detect black bars and crop to a preset or custom frame.','M6 2v16h16M2 6h16v16'],
- convert:['FrameConvert','Convert video formats and select audio tracks.','M3 7h17l-4-4M21 17H4l4 4'],
+ convert:['FrameConvert','Convert video formats or choose the DaVinci Resolve preset.','M3 7h17l-4-4M21 17H4l4 4'],
  resolve:['Resolve Converter','Prepare footage for editing or fix missing audio.','M3 4h18v16H3zM9 8l7 4-7 4z'],
  png:['Image to PNG','Convert images and GIMP projects to PNG.','M3 4h18v16H3zM4 17l5-5 4 4 3-3 5 5M14 8h1'],
  trim:['Trim image','Remove uniform edges and save the first frame as PNG.','M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6M8 8h8v8H8z'],
@@ -110,7 +110,7 @@ const tools={
  presence:['Discord Presence','Share DaVinci Resolve activity with Discord.','M2 12h5l3-8 4 16 3-8h5'],
  keyboard:['Keyboard fix','Toggle Resolve shortcut support. Enabling this unloads KDE’s global appmenu module for all applications. Disable to restore it.','M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M7 15h10']
 };
-const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert','resolve']],['Images & artwork','#8ed7ff',['image','background','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
+const groups=[['Video','#b2f581',['ai','downloader','scenepack','video','crop','convert']],['Images & artwork','#8ed7ff',['image','background','trim','cover','square']],['Audio','#ffbf86',['music','studio','audio']],['Resolve utilities','#c7afff',['presence','keyboard']]];
 for(const [title,color,ids] of groups){
  const h=document.createElement('h2');h.textContent=title;$('home').append(h);
  const grid=document.createElement('div');grid.className='grid';grid.style.setProperty('--accent',color);$('home').append(grid);
@@ -238,7 +238,7 @@ setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus
 tools.settings=['Export folders'];
 $('nav').add(new Option('Settings','settings'));
 tools.download_audio=['Downloader audio'];
-const folderKeys=['default','download_audio','png',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
+const folderKeys=['default','download_audio','png','resolve',...groups[0][2],...groups[1][2],...groups[2][2].filter(x=>x!=='music')];
 let folders={};
 for(const id of folderKeys){
  const label=document.createElement('label');
@@ -279,7 +279,7 @@ function paint(){
  $('path').value=s.path;$('choose').checked=s.choose
 }
 function route(){
- let id=location.hash.slice(1);if(id==='png'){ $('imageFormat').value='png';$('pngNative').checked=true;adjust();history.replaceState(null,'','#image');id='image'};if(!Object.hasOwn(tools,id))id='home';
+ let id=location.hash.slice(1);const legacyResolve=id==='resolve';if(legacyResolve){history.replaceState(null,'','#convert');id='convert'};if(id==='png'){ $('imageFormat').value='png';$('pngNative').checked=true;adjust();history.replaceState(null,'','#image');id='image'};if(!Object.hasOwn(tools,id))id='home';
  if(current!==id)$('sample').pause();
  current=id;$('nav').value=id;document.title=id==='home'?'MediaScripts':tools[id][0]+' · MediaScripts';
  $('settings').hidden=id!=='settings';$('home').hidden=id!=='home';$('utility').hidden=true;
@@ -289,6 +289,8 @@ function route(){
  else if(id==='music'||id==='studio'||groups[0][2].includes(id)){
   let frame=$('frame-'+id);
   if(!frame){frame=document.createElement('iframe');frame.id='frame-'+id;frame.title=tools[id][0];frame.src='/'+id+'/';$('video').append(frame)}
+  if(legacyResolve)frame.addEventListener('load',()=>{const select=frame.contentDocument.getElementById('preset');select.value='resolve';select.dispatchEvent(new Event('change'))},{once:true});
+  if(legacyResolve){frame.src='/resolve/'}
   frame.hidden=false
  }else if(id!=='home'&&id!=='settings'){
   $('imageFields').hidden=id!=='image';$('comparison').hidden=!['image','background'].includes(id);$('pair').hidden=true;

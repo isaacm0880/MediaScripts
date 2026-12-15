@@ -74,6 +74,7 @@ def drop(req,n):
 
 def convert(path,meta,d,work_dir=None,on_progress=None):
     global progress
+    resolve_mode = d.get('preset', 'resolve' if globals()['resolve_mode'] else 'general') == 'resolve'
     cfg=cli_settings('resolve-convert') if resolve_mode else {}
     folder=work_dir or destination('resolve' if resolve_mode else 'convert',path,cfg.get('OUT_DIR'),
                        meta['temporary'],d.get('choose'))
@@ -177,6 +178,7 @@ def convert(path,meta,d,work_dir=None,on_progress=None):
         raise ValueError('No free output name.')
 
 def handle(d,work_dir=None,on_progress=None):
+    resolve_mode = d.get('preset', 'resolve' if globals()['resolve_mode'] else 'general') == 'resolve'
     action=d['action']
     if action=='pick':
         return dict(path=dialog('--getopenfilename',Path.home()))

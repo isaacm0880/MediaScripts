@@ -364,7 +364,8 @@ class Dashboard(BaseHTTPRequestHandler):
                     elif self.tool in VIDEO:
                         app = apps[self.tool]
                         if data['action'] == ('export' if self.tool == 'crop' else 'convert'):
-                            result = enqueue(self.tool, data)
+                            selected = ('resolve' if data['preset']=='resolve' else 'convert') if self.tool in ('convert','resolve') and 'preset' in data else self.tool
+                            result = enqueue(selected, data)
                         elif self.tool == 'crop':
                             result = app.process(data)
                         else:

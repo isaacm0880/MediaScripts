@@ -1,6 +1,6 @@
 ## Tool consolidation follow-up (in progress)
 
-Image to PNG is now an Image Converter option; legacy commands and API remain. PNG uses the existing content-aware/GIMP backend before optional resizing and metadata stripping. Focused dashboard and Resolve tests: 12 passed. Next: Resolve preset, cover page and desktop toggles.
+Image to PNG is now an Image Converter option; legacy commands and API remain. PNG uses the existing content-aware/GIMP backend before optional resizing and metadata stripping. Focused dashboard and Resolve tests: 12 passed. FrameConvert also exposes the Resolve preset, including shared CLI profiles; the existing video workflow test passes. Next: cover page and desktop toggles.
 
 # Development status — Phase 7 implemented; final acceptance
 
