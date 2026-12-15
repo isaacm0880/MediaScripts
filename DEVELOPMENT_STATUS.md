@@ -1,14 +1,55 @@
-# Development status — Phase 8C in progress
+# Development status — Phase 8C complete
 
-Colour-based background removal backend implemented with existing ImageMagick:
-selected colour/tolerance, point-connected or global mask, feathering and original
-alpha multiplication. Sampling reads oriented full-resolution source pixels.
-Existing no-method/AI payloads keep their U²-Net dispatch. Six focused checks pass,
-including a real Python -S/no-AI-runtime render, queue/folder/module integration,
-alpha/feather/pixel tests and explicitly mocked legacy AI dispatch.
-Page controls, zoom/comparison and optional-AI registry diagnostics are implemented.
-Ten focused backend/registry tests passed. Next: installed browser test,
-documentation and issue #4, final installed comparison and push. No Phase 8D work.
+Branch `pre`. Only Phase 8C (colour-based image background removal) implemented.
+No Phase 8D work, external plugins, brush/video editing or broader preset redesign.
+
+Milestones:
+- `21edf01` — ImageMagick colour-mask backend, full-resolution point sampling,
+  alpha-preserving feathering, source/preview/queue/module tests.
+- `4177b40` — colour controls, picker, zoom/comparison, registry diagnostics,
+  installed browser workflow and documentation.
+- Final verification checkpoint — installed results and completion record.
+
+The existing Remove background page offers Colour-based removal (default UI) and
+its unchanged optional U²-Net AI selection. Colour mode uses only ImageMagick:
+click Original or enter #RRGGBB; adjust RGB fuzz tolerance and Gaussian feathering;
+choose point-connected or global removal. A checkerboard Original/Result preview
+supports Fit/2×/4×/8× zoom/panning and reset. Preview is capped at 900 pixels, while
+sampling reads oriented full-resolution pixels and PNG export keeps source
+oriented dimensions. Existing alpha multiplies the feathered mask, never restoring
+previously transparent pixels. Export uses the existing queue, Background folder,
+collision handling and module controls; originals are retained. No-method legacy
+API jobs/presets retain AI behaviour. The registry marks U²-Net optional because
+colour mode needs no model or optional AI Python runtime.
+
+Verification:
+- 10 focused backend/registry tests passed: tolerance, manual colours, connected
+  versus global selection, feather/alpha, exact source sampling, validation,
+  configured-folder queued PNGs/collisions/source checksum, module admission and
+  registry contracts. Actual colour rendering also passed under Python -S with no
+  optional packages and an unavailable AI interpreter/model directory.
+- Legacy AI dispatcher tested with explicitly mocked runner/model selection;
+  missing-model errors verified. No neural inference claimed or rerun.
+- ONE installed browser workflow passed at 1280px/375px: click/manual colour,
+  connected/global masks, feathering, existing transparency, checkerboard, zoom/
+  scrolling, reset, configured-folder exports, source preservation, module switch,
+  AI selection/missing-model error and existing Image Converter comparison.
+- Python compilation, JavaScript/installer syntax and whitespace checks passed.
+  Full regression was not repeated for this focused milestone.
+- Installed at `~/Custom/Scripts/media-tools`: all 7 changed managed files match
+  source byte for byte, including this status. Existing installer backup/copy rules
+  cover these files; configuration, CLI/KDE/Dolphin entry points remain intact.
+
+Limits: plain backgrounds work best; same-coloured subject details, hair, colour
+spill or complex backgrounds may need AI/a dedicated editor. Colour tolerance is
+ImageMagick RGB fuzz, not semantic segmentation. Feathering is in source pixels;
+zoom magnifies a 900-pixel preview rather than fetching full-resolution tiles.
+Multi-frame files use the first frame. New settings require Preview to refresh
+comparison, and API jobs without a mode intentionally still request AI.
+No models downloaded, actual media collection accessed, optional Python packages
+installed or desktop controls changed. Restart existing dashboards after jobs
+finish to load this update. Installation/removal, plugins, brush/video removal
+and broader custom presets remain later work. Stop after 8C; no merge into main.
 
 # Development status — Phase 8B complete
 
