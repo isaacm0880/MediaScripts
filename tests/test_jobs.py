@@ -58,6 +58,28 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(publish(source, self.root), str(self.root / "song (1)"))
         self.assertEqual(source.read_bytes(), b"original")
 
+    def test_publish_without_hardlinks(self):
+        import errno
+        import subprocess
+        from unittest.mock import patch
+
+        source = self.root / "no-hardlinks.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=s=160x90:d=0.3", "-c:v", "libx264", str(source)], check=True)
+        original = source.read_bytes()
+        data = dict(action="convert", path=str(source), profile="mp4", quality="normal", track="all")
+        with patch("jobs.os.link", side_effect=OSError(errno.EPERM, "Hard links unsupported")):
+            job = self.wait(self.jobs.submit("convert", data, self.root)["job"], "completed")
+        output = Path(job["result"]["output"])
+        self.assertNotEqual(output, source)
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(output), "-f", "null", "-"], check=True)
+        self.assertEqual(source.read_bytes(), original)
+        for _ in range(100):
+            if not list(self.root.glob(".media-tools-*")):
+                break
+            time.sleep(.01)
+        self.assertFalse(list(self.root.glob(".media-tools-*")))
+
     def test_preset_survives_clear(self):
         key = self.jobs.submit(
             "trim",

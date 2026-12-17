@@ -281,3 +281,23 @@ Eight existing dashboard regression tests also passed. The focused browser check
 passed again from a disposable installation, and all five changed installed
 runtime/documentation files match source. JavaScript/Python syntax and whitespace
 checks passed. The user's desktop prefix is unavailable here and was not updated.
+
+## Export publication on filesystems without hard links
+
+Fixed the shared queue's final publication failure when a destination mount
+rejects hard links with EPERM or reports that linking is unsupported. Finished
+files now fall back to the same Linux atomic no-overwrite rename operation used
+for complete output folders. Existing names, directories, symlinks and competing
+writers retain their contents, with a numbered output chosen when necessary.
+Actual access-denied errors are still reported. The workspace remains on the
+export filesystem, avoiding a second copy of large video outputs.
+
+Verification passed with disposable files and synthetic video. Five publication
+tests cover unsupported-link errors, existing names, racing/concurrent writers
+and failed renames. Queue tests include a real encode/full decode with simulated
+EPERM at publication, unchanged input and workspace cleanup. Existing folder
+publication and queue restart/retry tests passed. Total 13 passed and one opt-in
+GPU test skipped. Python syntax and whitespace checks passed. This workspace
+cannot inspect the user's `/mnt/dual` mount, so actual filesystem/mount acceptance
+remains to be checked after updating. Previously failed jobs need explicit retry;
+this change does not recover workspaces already cleaned up by the older queue.

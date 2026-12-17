@@ -1,6 +1,7 @@
 """Single writer and FIFO consumer for a local dashboard."""
 
 from contextvars import ContextVar
+import errno
 import fcntl
 import json
 import os
@@ -27,33 +28,53 @@ def check_web_submission(tool):
         guard(tool)
 
 
+def _rename_noreplace(source, target):
+    """Move a completed output atomically, refusing any existing destination."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if not hasattr(libc, 'renameat2'):
+        raise OSError(errno.ENOSYS, 'Atomic no-overwrite publication requires renameat2')
+    rename = libc.renameat2
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(-100, os.fsencode(source), -100, os.fsencode(target), 1):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(source), None, str(target))
+
+
 def publish(source, folder):
-    """Link only finished files into view, without a check-then-replace race."""
+    """Publish finished outputs without replacing a pre-existing name."""
     if source.is_dir() and not source.is_symlink():
-        # Workspaces are created inside the destination filesystem. Linux
-        # renameat2 publishes a whole finished folder without replacing any name.
-        import ctypes, errno
-        libc=ctypes.CDLL(None,use_errno=True)
-        if not hasattr(libc,"renameat2"):
-            raise ValueError("Atomic no-overwrite directory publication requires renameat2")
         for i in range(10000):
-            name=source.name if not i else f"{source.name} ({i})"
-            target=folder/name
-            if libc.renameat2(-100,os.fsencode(source),-100,os.fsencode(target),1)==0:
+            name = source.name if not i else f"{source.name} ({i})"
+            target = folder / name
+            try:
+                _rename_noreplace(source, target)
                 return str(target)
-            error=ctypes.get_errno()
-            if error==errno.EEXIST:continue
-            raise OSError(error,os.strerror(error))
+            except FileExistsError:
+                continue
         raise ValueError("No free output folder name")
     if source.is_symlink() or not source.is_file() or not source.stat().st_size:
         raise ValueError("The encoder produced no output.")
     for i in range(10000):
         name = source.name if not i else f"{source.stem} ({i}){source.suffix}"
+        target = folder / name
         try:
-            os.link(source, folder / name)
-            return str(folder / name)
+            os.link(source, target)
+            return str(target)
         except FileExistsError:
             continue
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK):
+                raise
+            # FAT/exFAT and some mounted filesystems cannot create hard links.
+            # Workspaces are inside the destination filesystem, so use its
+            # no-replace rename operation, never a check followed by replace.
+            try:
+                _rename_noreplace(source, target)
+                return str(target)
+            except FileExistsError:
+                continue
     raise ValueError("No free output name.")
 
 
