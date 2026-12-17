@@ -818,3 +818,11 @@ consolidated converter, PNG, cover and desktop controls remain in place.
 
 After updating, run the installer so the HTML, stylesheet and local servers are
 updated together. Restart existing web processes after their jobs finish.
+
+Framecut also offers **Analyse current frame** below its preview. Choose a
+preview position, click the button, then edit Left, Right, Top and Bottom as
+needed. It analyses that displayed source frame at full resolution using the
+shared crop `LIMIT` setting. The outline and margins update without exporting.
+The **FRAME ONLY** label distinguishes this suggestion from validation across
+the clip. Dark frames may give poor suggestions, so review the crop before export.
+If analysis fails, the existing margins are retained.

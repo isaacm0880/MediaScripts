@@ -10,7 +10,7 @@ from resolve_presence import DEFAULT_APP_ID
 
 LIB = Path(__file__).resolve().parent
 FIELDS = {
-    'video-remove-borders': 'ENCODER QUALITY OUT_DIR FFMPEG FFPROBE',
+    'video-remove-borders': 'ENCODER QUALITY OUT_DIR FFMPEG FFPROBE LIMIT',
     'resolve-convert': 'PCM_BITS VIDEO_TARGET CONTAINER SUBS CFR_RATE OUT_DIR OUT_SUFFIX FFMPEG FFPROBE',
     'image-to-png': 'OUT_DIR',
 }

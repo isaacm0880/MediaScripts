@@ -12,7 +12,7 @@ main{display:grid;grid-template-columns:1fr 318px;gap:20px;margin-top:22px}
 section,aside{border:1px solid #303338;border-radius:16px;background:#191c1f;min-width:0;padding:20px}
 #stage{display:grid;place-items:center;min-height:340px;aspect-ratio:16/10;background:radial-gradient(#282c30 1px,transparent 1px) 0 0/15px 15px,#101214;border-radius:10px;overflow:hidden;color:#aaa;text-align:center;width:100%}
 canvas{max-width:100%;max-height:100%;min-height:0}label,footer,p{color:#aeb4bd;font-size:14px}label{display:block;margin-top:16px}input,select{color:white}label input,label select{margin-top:7px}
-#exportBtn{width:100%;margin-top:22px}footer{margin-top:15px}input[type=range]{accent-color:#aff581;padding:0}
+#exportBtn{width:100%;margin-top:22px}footer{margin-top:15px;flex-wrap:wrap}footer .row{flex-wrap:wrap}footer button{white-space:normal}input[type=range]{accent-color:#aff581;padding:0}
 #msg{white-space:pre-wrap;overflow-wrap:anywhere}#mode{padding:7px 12px;font-size:13px}
 @media(max-width:830px){main{grid-template-columns:1fr}.row.source{flex-wrap:wrap}#stage{min-height:200px}body{margin-top:22px}}
 #stage.over{outline:2px dashed #aff581;background:#203225}
@@ -27,7 +27,7 @@ progress{width:100%;height:12px;accent-color:#aff581}
 <progress id="progress" aria-label="Crop progress" max="100" hidden></progress>
 <main><section>
 <div id="stage"><div id="empty"><strong>Drop a video here</strong><br>or use Browse to open it directly<br><small>Set a default export folder in MediaScripts Web</small></div><canvas hidden></canvas></div>
-<footer><span id="size">Frame preview</span><button id="mode" disabled>Show cropped</button></footer>
+<footer><span id="size">Frame preview</span><div class="row"><button id="analyseFrame" disabled>Analyse current frame</button><button id="mode" disabled>Show cropped</button></div></footer>
 <label>Preview position <small id="pos"></small><input aria-label="Preview position" id="seek" type=range min=0 max=95 value=35 disabled></label>
 </section><aside>
 <div class=row><strong>Crop</strong><small id="status"></small></div>
@@ -57,7 +57,7 @@ progress{width:100%;height:12px;accent-color:#aff581}
 </aside></main>
 <script>
 const $=id=>document.getElementById(id), c=document.querySelector('canvas'), ctx=c.getContext('2d'), edges=['l','r','t','b'];
-let info,img,after=false,crop='',busy=false;
+let info,img,after=false,crop='',busy=false,previewTime=null;
 let configured=false;
 let stagedPath='';
 function showFolder(saved){
@@ -76,9 +76,10 @@ function reset(){
  $('progress').hidden=true;
  $('ratio').value='auto';$('ratio').disabled=true;
  $('exportBtn').textContent=$('path').value===stagedPath&&stagedPath?'Choose folder & export…':'Export beside original';
- info=img=null;after=false;c.hidden=true;$('empty').hidden=false;$('status').textContent='';$('size').textContent='Frame preview';$('pos').textContent='';$('mode').textContent='Show cropped';$('msg').textContent='Ready to analyse';edges.forEach(e=>$(e).value=0);draw()
+ info=img=null;previewTime=null;after=false;c.hidden=true;$('empty').hidden=false;$('status').textContent='';$('size').textContent='Frame preview';$('pos').textContent='';$('mode').textContent='Show cropped';$('msg').textContent='Ready to analyse';edges.forEach(e=>$(e).value=0);draw()
 }
 function draw(){
+ $('analyseFrame').disabled=busy||!img||previewTime===null;
  $('mode').disabled=!img;$('seek').disabled=!info;$('exportBtn').disabled=true;
  if(!info)return;
  let [x,r,y,b]=edges.map(e=>$(e).valueAsNumber),w=info.w-x-r,h=info.h-y-b;
@@ -98,14 +99,15 @@ function draw(){
  ctx.strokeStyle='#aff581';ctx.lineWidth=3/scale;ctx.strokeRect(x,y,w,h)
  }
 }
-async function api(action){
- let res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),choose:$('choose').checked,time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value})});
+async function api(action,extra={}){
+ let res=await fetch('api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,path:$('path').value.trim(),choose:$('choose').checked,time:info?.seconds*$('seek').value/100,crop,encoder:$('encoder').value,quality:$('quality').value,container:$('container').value,...extra})});
  let data=await res.json();if(data.error)throw Error(data.error);return data
 }
 async function frame(){
- img=null;c.hidden=true;
- let pic=new Image();pic.src=(await api('frame')).src;await pic.decode();img=pic;
- $('pos').textContent=(info.seconds*$('seek').value/100).toFixed(1)+' s';
+ img=null;previewTime=null;c.hidden=true;
+ const time=info.seconds*$('seek').value/100;
+ let pic=new Image();pic.src=(await api('frame',{time})).src;await pic.decode();img=pic;previewTime=time;
+ $('pos').textContent=time.toFixed(1)+' s';
  return info.status==='VALIDATED'?'Green outline marks the area to keep. Check the crop before exporting.':'Check the frame and adjust the margins manually before exporting.'
 }
 async function task(message,fn){
@@ -177,6 +179,18 @@ for(const id of ['encoder','quality'])$(id).addEventListener('input',()=>configu
 $('path').oninput=reset;$('analyse').onclick=analyse;
 $('mode').onclick=()=>{after=!after;$('mode').textContent=after?'Show original':'Show cropped';draw()};
 $('seek').onchange=()=>task('Reading frame…',frame);
+$('analyseFrame').onclick=()=>{
+ if(!info||!img||previewTime===null)return;
+ const time=previewTime;
+ task('Checking borders at '+time.toFixed(1)+' s…',async()=>{
+  const suggestion=await api('analyse_frame',{time});
+  const picture=new Image();picture.src=suggestion.src;await picture.decode();
+  Object.assign(info,{crop:suggestion.crop,w:suggestion.w,h:suggestion.h,status:'FRAME'});
+  img=picture;after=false;$('mode').textContent='Show cropped';$('status').textContent='FRAME ONLY';
+  $('ratio').value='auto';applyRatio();
+  return 'Frame-only suggestion at '+time.toFixed(1)+' s. Review the outline and edit Left, Right, Top and Bottom before exporting. Other frames may have different borders.'
+ })
+};
 [...edges,'quality'].forEach(id=>$(id).oninput=draw);
 $('exportBtn').onclick=()=>task('Preparing export…',async()=>{
  const bar=$('progress');

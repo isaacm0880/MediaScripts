@@ -262,3 +262,22 @@ Verification for this design change
   at `/home/isaac/Custom/Scripts/media-tools` is unavailable in this workspace
   and has not been updated here. The full processing regression and new model
   inference were outside this presentation-only verification.
+
+## Framecut current-frame crop analysis
+
+Added **Analyse current frame** below the Framecut preview in both the standalone
+app and unified dashboard. The action uses the displayed preview's timestamp,
+analyses one original-resolution frame and returns its matching preview image.
+It fills editable crop margins, resets the aspect selector to Auto and marks the
+suggestion **FRAME ONLY**. It does not export or replace margins on failure.
+The existing clip-wide Analyse action remains available. Single-frame analysis
+uses the shared CLI black threshold `LIMIT`, with the same default of 24.
+
+Three focused backend tests passed for changing borders, invalid/black/unavailable
+frames, shared configuration and source preservation. The real-server browser
+workflow passed in standalone and dashboard modes at desktop/narrow widths,
+including displayed-frame selection, manual edits and error preservation.
+Eight existing dashboard regression tests also passed. The focused browser check
+passed again from a disposable installation, and all five changed installed
+runtime/documentation files match source. JavaScript/Python syntax and whitespace
+checks passed. The user's desktop prefix is unavailable here and was not updated.

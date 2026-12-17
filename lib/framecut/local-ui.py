@@ -1,5 +1,6 @@
 from fractions import Fraction
 import secrets
+import math
 from collections import deque
 import tempfile
 from urllib.parse import unquote
@@ -97,6 +98,35 @@ def process(data, key=None, work_dir=None, on_progress=None):
                 sar=1/sar
         return dict(savedFolder=web_folder('crop'),defaults={k:config[k] for k in ('ENCODER','QUALITY','OUT_DIR')},sar=sar,status=status,w=int(w),h=int(h),crop=crop[1] if crop else '',
                     seconds=float(duration),path=str(path))
+    if data['action']=='analyse_frame':
+        try:
+            seconds=float(data['time'])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError('Choose a valid preview position.') from None
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError('Choose a valid preview position.')
+        limit=config.get('LIMIT') or '24'
+        if not re.fullmatch(r'\d+',limit) or not 0 <= int(limit) <= 255:
+            raise ValueError('Crop black threshold LIMIT must be between 0 and 255.')
+        # Inspect one original-resolution frame, then scale that same frame for
+        # display. skip=0 prevents cropdetect ignoring the first decoded frame.
+        result=subprocess.run(
+            [config['FFMPEG'] or 'ffmpeg','-nostdin','-hide_banner','-v','info',
+             '-ss',str(seconds),'-i',str(path),'-map','0:V:0','-frames:v','1',
+             '-vf',f'cropdetect=limit={limit}:round=2:skip=0,showinfo,scale=min(1280\\,iw):-2',
+             '-q:v','3','-f','mjpeg','-'],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        log=result.stderr.decode(errors='replace')
+        crops=re.findall(r'crop=(\d+):(\d+):(\d+):(\d+)',log)
+        dimensions=re.search(r'Parsed_showinfo[^\n]*\bs:(\d+)x(\d+)',log)
+        if result.returncode or not result.stdout or not dimensions or not crops:
+            raise ValueError('No usable border suggestion at this frame. Try a brighter frame or edit the margins manually.')
+        width,height=map(int,dimensions.groups())
+        w,h,x,y=map(int,crops[-1])
+        if min(w,h)<2 or min(x,y)<0 or x+w>width or y+h>height:
+            raise ValueError('No usable border suggestion at this frame. Existing margins are unchanged.')
+        return dict(crop=f'{w}:{h}:{x}:{y}',w=width,h=height,time=seconds,
+                    src='data:image/jpeg;base64,'+base64.b64encode(result.stdout).decode())
     if data['action']=='frame':
         seconds=float(data['time'])
         jpg=subprocess.check_output([config['FFMPEG'] or 'ffmpeg','-nostdin','-v','error','-ss',str(seconds),'-i',str(path),
