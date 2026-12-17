@@ -826,3 +826,20 @@ shared crop `LIMIT` setting. The outline and margins update without exporting.
 The **FRAME ONLY** label distinguishes this suggestion from validation across
 the clip. Dark frames may give poor suggestions, so review the crop before export.
 If analysis fails, the existing margins are retained.
+
+### Saving a finished encode after an export error
+
+If a queued single-file export finishes encoding but cannot save to its
+chosen folder, its completed file is retained. Open **Queue & history**, choose
+another folder beside the failed job and click **Save encoded file**. This saves
+the existing bytes without running the encoder again. Saved encodes survive app
+restarts and **Clear finished history**. Use **Discard encoded file** to remove
+one when it is no longer needed.
+
+Framecut and the converters also reuse a retained failed encode when the same
+source and conversion settings are submitted to a new output folder. Changed
+source metadata or conversion options start a fresh encode. Saved output hashes
+are verified before reuse. Moving to a different filesystem copies into a
+private destination workspace and verifies the bytes before publication.
+Directory bundles retain their existing export/recovery behaviour. Files already
+cleaned up by older versions cannot be recovered by this update.

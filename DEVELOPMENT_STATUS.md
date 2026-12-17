@@ -301,3 +301,34 @@ GPU test skipped. Python syntax and whitespace checks passed. This workspace
 cannot inspect the user's `/mnt/dual` mount, so actual filesystem/mount acceptance
 remains to be checked after updating. Previously failed jobs need explicit retry;
 this change does not recover workspaces already cleaned up by the older queue.
+
+## Retain completed single-file encodes after publication failures
+
+The queue now checkpoints finished single-file outputs with their size, SHA-256,
+worker result and input metadata before publication. A save failure retains the
+completed encode across restarts, clearing history and cancelling a save-only
+retry. Queue provides a destination field, Browse, **Save encoded file** and
+explicit **Discard encoded file**. Retry saves retained bytes without invoking a
+worker. Framecut/converter resubmission with unchanged source metadata and export
+options also reuses the retained failed encode when the output folder changes.
+Framecut preview position is excluded from that export-settings comparison.
+
+A different destination filesystem uses a private staged copy, byte-count/hash
+verification and no-overwrite publication. Original retained bytes remain until
+success or explicit discard. Modified retained outputs are refused. Changed
+sources/options start new work. Existing directory-bundle publication is unchanged.
+AI metadata-hook errors after publication now leave the output completed and
+report a metadata warning, avoiding a misleading failed-encode recovery action.
+This does not claim full power-loss durability or recover old deleted workspaces.
+
+Verification for this follow-up passed with disposable media. There were 34
+focused Python passes and one opt-in GPU skip, covering nine new recovery cases
+plus queue/publication, dashboard/module guards, restart, scene queue and bundle
+publication regressions. The browser tested a real encode with a permission-denied
+publication, retained history after clear/reload, typed destination change,
+identical output checksum, successful full decode and desktop/narrow layouts.
+Existing dashboard browser smoke passed. The new browser workflow also passed
+from a temporary installation. All five changed installed runtime/documentation
+files match source. Syntax and whitespace checks passed. Native KDE folder-picker
+acceptance and the user's actual NAS/mount behaviour remain manual. The user's
+desktop installation was unavailable and was not modified here.

@@ -333,7 +333,7 @@ input[role=switch]:checked{background:#365326;border-color:var(--brand)}
 <label>Or paste absolute paths, one per line<textarea id="batchPaths" rows="3"></textarea></label>
 <p>Uses saved export folders. Browser copies without a default prompt individually.</p>
 <button class="primary" id="batchRun">Queue batch</button><p id="batchStatus" role="status"></p></fieldset>
-<button id="clear">Clear finished history</button><p id="queueStatus" role="status"></p></section>
+<button id="clear">Clear finished history</button><p>Completed encodes awaiting save are kept until saved or explicitly discarded.</p><p id="queueStatus" role="status"></p></section>
 <div id="history"></div></main>
 <main id="disabledTool" hidden><section class="panel"><h1>Tool disabled</h1><p id="disabledReason"></p><p><a href="#settings/modules">Open Modules settings</a></p></section></main>
 <div id="video"></div>
@@ -599,20 +599,28 @@ async function queueAction(action='list',id){
    add('strong',tools[job.tool][0]+' · '+job.status);
    add('p',new Date(job.created*1000).toLocaleString()+' · '+Math.round(seconds)+'s');
    add('p',job.data.path||'Reviewed library changes');
-   add('p','→ '+(job.result?.output||job.folder));
+   add('p','→ '+(job.result?.output||job.save_folder||job.folder));
    if(job.error)add('p',job.error).style.color='#ffaca4';
    if(active){
     const bar=add('progress','');bar.max=100;
     if(job.percent!=null){bar.value=job.percent;add('span',' '+job.percent+'% ')}
    }
-   if(!job.result){const action=add('button',active?'Cancel':'Retry');action.disabled=!active&&!webToolEnabled(job.tool);if(action.disabled)action.title='Re-enable the web tool in Modules settings to retry.';action.onclick=()=>queueAction(active?'cancel':'retry',job.id)}
+   if(job.prepared&&!active){
+    add('p','Encoding complete · saved locally. Choose another folder to save without processing again.');
+    const destination=document.createElement('input');destination.value=job.save_folder||job.folder;destination.setAttribute('aria-label','Save encoded file folder');box.append(destination);
+    const browse=add('button','Browse…');browse.onclick=async()=>{try{const r=await request('settings',{action:'pick'});if(r.path)destination.value=r.path}catch(e){$('queueStatus').textContent=e.message}};
+    const save=add('button','Save encoded file');save.disabled=!webToolEnabled(job.tool);
+    save.onclick=async()=>{save.disabled=true;try{await request('queue',{action:'retry_save',id:job.id,folder:destination.value});queueAction()}catch(e){save.disabled=false;$('queueStatus').textContent=e.message}};
+    const discard=add('button','Discard encoded file');discard.onclick=async()=>{if(confirm('Discard the saved encode? Retrying afterwards will process the original again.'))try{await request('queue',{action:'discard_prepared',id:job.id});queueAction()}catch(e){$('queueStatus').textContent=e.message}}
+   }
+   if(!job.result&&(!job.prepared||active)){const action=add('button',active?'Cancel':'Retry');action.disabled=!active&&!webToolEnabled(job.tool);if(action.disabled)action.title='Re-enable the web tool in Modules settings to retry.';action.onclick=()=>queueAction(active?'cancel':'retry',job.id)}
    jobActions(box,job);return box
   });
   $('history').replaceChildren(...nodes)
  }catch(e){lastList='';$('queueStatus').textContent=e.message}
 }
 $('clear').onclick=()=>queueAction('clear');
-setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus'))queueAction()},1200);
+setInterval(()=>{if(current==='queue'&&!$('history').querySelector('select:focus,input:focus,button:focus'))queueAction()},1200);
 const folderKeys=registry.export_folders;
 let folders={};
 for(const id of folderKeys){

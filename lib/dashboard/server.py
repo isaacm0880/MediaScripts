@@ -276,6 +276,8 @@ def status(tool, key):
         if job['status'] == 'cancelled':
             result = dict(cancelled=True)
         label, percent = job['status'].capitalize(), job.get('percent')
+        if job.get('prepared') and job['status'] in ('queued', 'running'):
+            label = 'Saving encoded file'
     except ValueError as exc:
         label, percent, result = 'Expired', None, dict(error=str(exc))
     if tool == 'crop':

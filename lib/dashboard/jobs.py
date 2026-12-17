@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 import errno
+import hashlib
 import fcntl
 import json
 import os
@@ -92,7 +93,7 @@ class Jobs:
         for job in self.all():
             if job["status"] in ("queued", "running", "paused"):
                 self.save(job, status="interrupted", error="Dashboard stopped. Retry explicitly.")
-            if job["tool"] != "downloader" and job["status"] in ("cancelled", "interrupted") and not job.get("cleaned"):
+            if job["tool"] != "downloader" and job["status"] in ("cancelled", "interrupted") and not job.get("cleaned") and not job.get("prepared"):
                 work = Path(job["folder"]) / (".media-tools-" + job["id"])
                 shutil.rmtree(work, ignore_errors=True)
                 self.save(job, cleaned=True)
@@ -130,9 +131,45 @@ class Jobs:
                 (job["id"], json.dumps(job)),
             )
 
+    @staticmethod
+    def source_stamp(data):
+        try:
+            path = Path(data['path']).resolve(strict=True)
+            stat = path.stat()
+            return [str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+        except (KeyError, OSError, TypeError):
+            return None
+
+    @staticmethod
+    def encoding_options(tool, data):
+        ignored = {'choose'} | ({'time'} if tool == 'crop' else set())
+        return {k: v for k, v in data.items() if k not in ignored}
+
+    def queue_prepared(self, job, folder):
+        folder = Path(folder).expanduser().resolve(strict=True)
+        if not folder.is_dir():
+            raise ValueError('Choose an existing output folder.')
+        work = Path(job['folder']) / ('.media-tools-' + job['id'])
+        if folder == work or work in folder.parents:
+            raise ValueError('Choose a folder outside the saved encode workspace.')
+        self.save(job, status='queued', save_folder=str(folder), error='', percent=99)
+        self.pending.put(job['id'])
+        return dict(job=job['id'], reused=True)
+
     def submit(self, tool, data, folder):
         check_web_submission(tool)
         if tool == 'downloader':return self.downloads.submit(data,folder)
+        with self.lock:
+            # A destination change with identical conversion settings can reuse
+            # the retained encode. Changed source metadata/options require new work.
+            if tool in ('crop', 'convert', 'resolve'):
+                stamp = self.source_stamp(data)
+                for previous in self.all():
+                    if (previous['tool'] == tool and previous['status'] in ('failed', 'interrupted')
+                            and previous.get('prepared') and stamp is not None
+                            and previous['prepared'].get('source_stamp') == stamp
+                            and self.encoding_options(tool, previous['data']) == self.encoding_options(tool, data)):
+                        return self.queue_prepared(previous, folder)
         key = uuid.uuid4().hex
         with self.lock:
             self.save(
@@ -187,14 +224,26 @@ class Jobs:
             if action == "clear":
                 with self.db:
                     for job in self.all():
-                        if job["status"] not in ("running", "queued", "paused") and job["tool"] != "downloader":
+                        if job["status"] not in ("running", "queued", "paused") and job["tool"] != "downloader" and not job.get("prepared"):
                             self.db.execute("DELETE FROM jobs WHERE id=?", (job["id"],))
                 return {}
             job = self.get(request["id"])
-            if action in ("retry","restart"):
+            if action in ("retry","restart","retry_save"):
                 check_web_submission(job["tool"])
             if job["tool"] == "downloader":return self.downloads.action(request)
+            if action == 'discard_prepared' and job.get('prepared') and job['status'] in ('failed', 'interrupted', 'cancelled'):
+                work = Path(job['folder']) / ('.media-tools-' + job['id'])
+                try:
+                    shutil.rmtree(work)
+                except FileNotFoundError:
+                    pass
+                self.save(job, prepared=None, error='Saved encode discarded. Retry will process again.')
+                return {}
+            if action == 'retry_save' and job.get('prepared') and job['status'] in ('failed', 'interrupted', 'cancelled'):
+                return self.queue_prepared(job, request.get('folder') or job.get('save_folder') or job['folder'])
             if action == "retry" and job["status"] in ("failed", "cancelled", "interrupted"):
+                if job.get('prepared'):
+                    return self.queue_prepared(job, job.get('save_folder') or job['folder'])
                 return self.submit(job["tool"], job["data"], job["folder"])
             if action == "cancel" and job["status"] in ("queued", "running", "paused"):
                 if job["status"] == "running" and self.active and self.active.poll() is None:
@@ -223,11 +272,13 @@ class Jobs:
             folder = Path(job["folder"])
             work = folder / (".media-tools-" + key)
             try:
-                work.mkdir(mode=0o700)
+                if not job.get('prepared'):
+                    work.mkdir(mode=0o700)
                 try:
                     self.execute(job, work)
                 finally:
-                    shutil.rmtree(work, ignore_errors=True)
+                    if not job.get('prepared'):
+                        shutil.rmtree(work, ignore_errors=True)
             except Exception as exc:
                 with self.lock:
                     if self.running(key):
@@ -243,6 +294,9 @@ class Jobs:
 
     def execute(self, job, work):
         key = job["id"]
+        if job.get('prepared'):
+            return self.save_prepared(job, work)
+        source_stamp = self.source_stamp(job['data'])
         with self.lock:
             if not self.running(key):
                 return
@@ -276,20 +330,82 @@ class Jobs:
                     elapsed=time.time() - job["started"],
                 )
                 return
-            source = Path(result["output"])
-            if source.parent != work:
-                raise ValueError("Unexpected output location.")
-            result["output"] = publish(source, work.parent)
-            if job["tool"]=="ai":
+        source = Path(result['output'])
+        if source.parent != work:
+            raise ValueError('Unexpected output location.')
+        if source.is_file() and not source.is_symlink() and source.stat().st_size:
+            with source.open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            receipt = dict(output=str(source), size=source.stat().st_size, sha256=digest,
+                           result=result, source_stamp=source_stamp)
+            with self.lock:
+                if not self.running(key):
+                    return
+                self.save(job, prepared=receipt, percent=99)
+            return self.save_prepared(job, work, verify=False)
+        # Directory bundles keep their existing publication path.
+        with self.lock:
+            if not self.running(key):
+                return
+            result['output'] = publish(source, work.parent)
+            self.complete(job, result)
+
+    def complete(self, job, result):
+        self.save(job, status='completed', prepared=None, result=result, error='', percent=100,
+                  elapsed=time.time() - job['started'])
+        if job['tool'] == 'ai':
+            try:
                 import ai_tools
-                ai_tools.published(job["data"],result)
-            self.save(
-                job,
-                status="completed",
-                result=result,
-                percent=100,
-                elapsed=time.time() - job["started"],
-            )
+                ai_tools.published(job['data'], result)
+            except Exception as exc:
+                result = dict(result, message=(result.get('message', '') +
+                              ' Output saved. Updating AI result metadata failed: ' + str(exc)).strip())
+                self.save(job, result=result)
+
+    def save_prepared(self, job, work, verify=True):
+        receipt = job['prepared']
+        source = Path(receipt['output'])
+        if source.parent != work or source.is_symlink() or not source.is_file():
+            raise ValueError('Saved encode is unavailable. Discard it before processing again.')
+        if source.stat().st_size != receipt['size']:
+            raise ValueError('Saved encode changed. Existing files were not replaced.')
+        if verify:
+            with source.open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != receipt['sha256']:
+                    raise ValueError('Saved encode changed. Existing files were not replaced.')
+        destination = Path(job.get('save_folder') or job['folder'])
+        result = dict(receipt['result'])
+        try:
+            if source.stat().st_dev == destination.stat().st_dev:
+                with self.lock:
+                    if not self.running(job['id']):
+                        return
+                    result['output'] = publish(source, destination)
+                    self.complete(job, result)
+            else:
+                # Copy completed bytes to a private directory on the new mount.
+                # The published name appears only after the copy/hash succeeds.
+                with tempfile.TemporaryDirectory(prefix='.media-tools-save-', dir=destination) as temp:
+                    staged = Path(temp) / source.name
+                    digest = hashlib.sha256()
+                    with source.open('rb') as reader, staged.open('xb') as writer:
+                        while chunk := reader.read(4 * 1024 * 1024):
+                            if not self.running(job['id']):
+                                return
+                            writer.write(chunk)
+                            digest.update(chunk)
+                        writer.flush()
+                        os.fsync(writer.fileno())
+                    if staged.stat().st_size != receipt['size'] or digest.hexdigest() != receipt['sha256']:
+                        raise ValueError('Saved encode changed during copying. No output published.')
+                    with self.lock:
+                        if not self.running(job['id']):
+                            return
+                        result['output'] = publish(staged, destination)
+                        self.complete(job, result)
+        except OSError as exc:
+            raise ValueError('Encoding finished, but saving failed: ' + str(exc)
+                             + ' Use Save encoded file in Queue to choose another folder without re-encoding.') from exc
 
     def close(self):
         with self.lock:
